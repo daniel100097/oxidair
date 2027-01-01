@@ -8,6 +8,9 @@
 # from one OpenWrt to the next (tools/update_test.sh). The
 # directory has released/unifi-openwrt_*_x86_64.{apk,ipk} and, per image tag,
 # deps/x86-64-<release>/ with the packages that unifi-openwrt depends on.
+# With wpad/x86-64-<release>/releases/ next to them, a part of downloads.openwrt.org
+# (the lists of the feeds core and base with their signatures, each wpad and what it
+# depends on), it also changes the basic wpad to the full one (tools/full_wpad_test.sh).
 set -eu
 cd "$(dirname "$0")/.."
 top=$(pwd)
@@ -36,7 +39,7 @@ while read -r arch cpu; do
 	grep -qx "  arch: $arch" dump
 	grep -q "hash: $(sha256sum < "$bin" | cut -d' ' -f1)" dump
 	grep -q 'name: oxidair-early' dump
-	grep -q 'name: takeover.sh' dump && grep -q 'name: remove.sh' dump && grep -q 'name: guests-off.sh' dump
+	for f in takeover.sh remove.sh guests-off.sh full-wpad.sh; do grep -q "name: $f" dump; done
 	grep -qF '!unifi-openwrt' dump
 	tar -xOzf "dist/ipk/$name.ipk" ./control.tar.gz > control.tar.gz
 	tar -xOzf control.tar.gz ./control | grep -qx "Architecture: $arch"
@@ -47,7 +50,7 @@ while read -r arch cpu; do
 	tar -xOzf "dist/ipk/$name.ipk" ./data.tar.gz > data.tar.gz
 	tar -xOzf data.tar.gz ./usr/bin/oxidair | cmp - "$bin"
 	tar -xOzf data.tar.gz ./etc/init.d/oxidair-early | grep -qx START=19
-	for f in takeover.sh remove.sh guests-off.sh; do
+	for f in takeover.sh remove.sh guests-off.sh full-wpad.sh; do
 		tar -xOzf data.tar.gz ./usr/lib/oxidair/$f | cmp - packaging/files/usr/lib/oxidair/$f
 	done
 	grep -q 'name: status.js' dump && [ "$(grep -c 'name: oxidair.json' dump)" = 2 ]
@@ -80,6 +83,12 @@ from() {
 		run "after-$to-from-$1" update_test.sh "$to" "$TAKEOVER/deps/$to" after "/new/next/oxidair_0.6.1-r91_x86_64.$(ext $to)" || return
 	done
 }
+# wpad TAG CASE: a container for each. Mounting and a network of its own inside need rights
+wpad() {
+	docker run --rm --network none --cap-add NET_ADMIN --cap-add SYS_ADMIN --security-opt apparmor=unconfined \
+		-v "$top/tools/full_wpad_test.sh:/test:ro" -v "$w/dist:/new:ro" -v "$TAKEOVER/wpad/$1:/mirror:ro" -v "$TAKEOVER/deps/$1:/deps:ro" \
+		"openwrt/rootfs:$1" sh /test "/new/$(ext "$1")/oxidair_${VERSION}_x86_64.$(ext "$1")" "$2" > "$w/wpad-$1-$2.log" 2>&1
+}
 jobs=
 for deps in "$TAKEOVER"/deps/*/; do
 	tag=$(basename "$deps")
@@ -93,4 +102,17 @@ failed=0
 for job in $jobs; do
 	wait "${job%%:*}" && tail -qn 1 "$w"/${job#*:}.log || { echo "FAIL ${job#*:}"; cat "$w"/${job#*:}.log; failed=1; }
 done
+# Three at a time for each OpenWrt
+for deps in "$TAKEOVER"/wpad/*/; do
+	[ -d "$deps" ] || break
+	tag=$(basename "$deps")
+	for cases in "mbedtls wolfssl openssl offline database" "first second again feed missing older" "silent full busy broken power session"; do
+		for case in $cases; do
+			wpad "$tag" $case || { echo "FAIL wpad-$tag-$case"; cat "$w/wpad-$tag-$case.log"; : > "$w/wpad-failed"; continue; }
+			tail -n 1 "$w/wpad-$tag-$case.log"
+		done &
+	done
+done
+wait
+[ ! -e "$w/wpad-failed" ] || failed=1
 exit $failed
