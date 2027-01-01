@@ -122,7 +122,7 @@ On OpenWrt 25.12 type `cat /etc/apk/arch`. On 23.05 and 24.10 type `opkg print-a
 
 The answer is part of the file name. Example: `aarch64_cortex-a53` on 25.12 means the file that ends in `_aarch64_cortex-a53.apk`. Older versions use the one that ends in `.ipk`. It has to match exactly. If there is no such file, stop and open an issue with the answer.
 
-The files are on the [Releases page](https://github.com/daniel100097/oxidair/releases/latest), together with the list of checksums, `SHA256SUMS`, and `targets.md`, a list of well-known routers for each name. You can also [build the files yourself](packaging.md#package-the-binaries).
+The files are on the [Releases page](https://github.com/daniel100097/oxidair/releases/latest), together with the list of checksums, `SHA256SUMS`, and a list of well-known routers for each name. You can also [build the files yourself](packaging.md#package-the-binaries).
 
 Copy it to the router. On your computer, go to the folder with the file you downloaded (type `cd ` with a space, drag the folder into the window, press Enter). Then replace `FILE` and `AP`:
 
