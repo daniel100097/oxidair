@@ -278,7 +278,7 @@ rm -rf /etc/oxidair                                # optional: forget the adopti
 ```
 
 Installing the same revision can do nothing. For a test upgrade use
-a higher local revision, for example `VERSION=0.6.1-r2 tools/mkapk.sh x86_64`.
+a higher local revision, for example `VERSION=0.6.1-r6 tools/mkapk.sh x86_64`.
 To go back, keep a verified copy of the previous package and a backup of
 the config and state. On opkg use `opkg --force-downgrade install ./old.ipk`.
 On apk use `apk add --allow-untrusted ./old.apk` with that local file.

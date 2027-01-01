@@ -78,8 +78,9 @@ This is the short version. **Is it your first time? Follow the [guide](docs/guid
 step and starts with the backup.
 
 **1. Get the file for your router.** On the router, `cat /etc/apk/arch` (OpenWrt 25.12) or
-`opkg print-architecture` (older versions) shows which one. The files will be on the **Releases** page of
-this repository. There is no release yet: until then [build them](docs/packaging.md#package-the-binaries).
+`opkg print-architecture` (older versions) shows which one. The files are on the
+[Releases page](https://github.com/daniel100097/oxidair/releases/latest). You can also
+[build them yourself](docs/packaging.md#package-the-binaries).
 
 **2. Install it.** Copy the file to `/tmp` on the router, then type there:
 

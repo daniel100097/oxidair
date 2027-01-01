@@ -14,7 +14,7 @@ Oxidair makes an OpenWrt router show up in UniFi as a UniFi access point. This g
 - [5. Connect it to UniFi](#5-connect-it-to-unifi)
 - [Coming from unifi-openwrt](#coming-from-unifi-openwrt)
 - [6. Ten short checks](#6-ten-short-checks)
-- [7. When that works](#7-when-that-works): guests, mesh, Ethernet sockets, the full Wi-Fi package
+- [7. When that works](#7-when-that-works): guests, mesh, management VLAN, Ethernet sockets, the full Wi-Fi package
 - [8. Updates](#8-updates)
 - [9. Back to unifi-openwrt](#9-back-to-unifi-openwrt)
 - [10. Remove everything](#10-remove-everything)
@@ -122,7 +122,7 @@ On OpenWrt 25.12 type `cat /etc/apk/arch`. On 23.05 and 24.10 type `opkg print-a
 
 The answer is part of the file name. Example: `aarch64_cortex-a53` on 25.12 means the file that ends in `_aarch64_cortex-a53.apk`. Older versions use the one that ends in `.ipk`. It has to match exactly. If there is no such file, stop and open an issue with the answer.
 
-The files will be on the **Releases** page of this repository, together with the list of checksums, `SHA256SUMS`. **There is no release yet.** Until then you can [build the files yourself](packaging.md#package-the-binaries).
+The files are on the [Releases page](https://github.com/daniel100097/oxidair/releases/latest), together with the list of checksums, `SHA256SUMS`, and `targets.md`, a list of well-known routers for each name. You can also [build the files yourself](packaging.md#package-the-binaries).
 
 Copy it to the router. On your computer, go to the folder with the file you downloaded (type `cd ` with a space, drag the folder into the window, press Enter). Then replace `FILE` and `AP`:
 
@@ -298,6 +298,15 @@ uci commit oxidair
 
 and on the one that will lose it the same with `mesh_uplink=1` in the first line. Pull its network cable, not the power, and wait a few minutes. UniFi should show "Meshing" in the column **Uplink**. The status stays Online. Set the value to `0` to go back.
 
+**Management VLAN.** This gives the router itself an address in another network. So far it was tried only in emulators.
+
+1. The network has to reach the router: on a UniFi switch the port to the router must let that VLAN through.
+2. It doesn't work together with mesh in Oxidair. Is a guest Wi-Fi with the login page on? Then that Wi-Fi needs a network (VLAN) of its own.
+3. In UniFi, open the router and choose the network under **Network Override** in its settings.
+4. The Wi-Fi goes off for a moment, and the router gets a new address. UniFi shows it.
+
+Does UniFi not answer there? Then the router goes back to its old network by itself after about five minutes. It tries again only when you choose something else. Switch Network Override off before you remove Oxidair or install an older one.
+
 **Ethernet sockets.** For a router with four LAN sockets use `model='U6IW'` in step 5 instead of `U7PG2`, before you adopt it. Also tell it which socket leads to UniFi, for example `lan1`:
 
 ```sh
@@ -346,7 +355,7 @@ Guest Wi-Fi goes off, and the old program switches it on again within a few minu
 
 ## 10. Remove everything
 
-Switch off guest Wi-Fi and mesh in UniFi, plug all cables back in and wait five minutes. Remove the access point in UniFi. If UniFi refuses, wait a minute and try again. Then type on the router:
+Switch off guest Wi-Fi, mesh and Network Override in UniFi, plug all cables back in and wait five minutes. Remove the access point in UniFi. If UniFi refuses, wait a minute and try again. Then type on the router:
 
 ```sh
 /etc/init.d/oxidair disable
