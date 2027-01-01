@@ -857,7 +857,7 @@ impl Doctor<'_> {
             self.fail(
                 "hostapd",
                 "Neither hostapd nor wpad is installed, so there is no Wi-Fi",
-                &(install(su, "wpad-mbedtls") + START_WPAD),
+                &format!("Over a cable: {FULL_WPAD}"),
             );
             return;
         }
@@ -865,7 +865,7 @@ impl Doctor<'_> {
             self.fail(
                 "hostapd",
                 "It is installed and does not run, so there is no Wi-Fi. A full flash can cut the file off",
-                &format!("Free some flash space, then over a cable: {}", reinstall_wpad(su)),
+                &format!("Free some flash space, then over a cable: {FULL_WPAD}"),
             );
             return;
         }
@@ -898,9 +898,8 @@ impl Doctor<'_> {
             } else {
                 format!(
                     "Over a cable, as the Wi-Fi restarts ({} kB of flash space are free, \
-                     {SWAP_SPACE} kB are needed): {}",
-                    su.free_kb,
-                    swap_wpad(su, &full)
+                     {SWAP_SPACE} kB are needed): {FULL_WPAD}",
+                    su.free_kb
                 )
             };
             self.warn("hostapd", &text, &fix);
@@ -963,48 +962,16 @@ fn install(su: &Setup, pkg: &str) -> String {
     }
 }
 
-// Removing a package in the image may free no space. Leave room both
-// for the full build (1900 kB) and for restoring the basic one (1112 kB).
+/// Puts the full build in the place of a basic one. It also installs a missing one,
+/// and a broken one again (packaging/files/usr/lib/oxidair).
+const FULL_WPAD: &str = "sh /usr/lib/oxidair/full-wpad.sh";
+/// What that script wants to be free (SPACE).
 const SWAP_SPACE: i64 = 3072;
-const START_WPAD: &str = " && /etc/init.d/wpad enable && /etc/init.d/wpad start";
-
-fn swap_wpad(su: &Setup, full: &str) -> String {
-    // Refresh lists before removing anything. Remove a failed full install
-    // first so it no longer conflicts with the basic package in /etc/apk/world.
-    // opkg can report success on a full flash, so check hostapd itself.
-    let basic = &su.basic_wpad;
-    let swap = if su.apk {
-        format!(
-            "apk update && {{ apk del {basic} && apk add {full} || {{ apk del {full}; apk \
-             add {basic}; }}; }}"
-        )
-    } else {
-        format!(
-            "opkg update && {{ opkg remove {basic} && opkg install {full} && hostapd -v \
-             2>&1 | grep -q 'hostapd v' || {{ opkg remove {full}; opkg install {basic}; }}; \
-             }}"
-        )
-    };
-    // df puts a long device name on its own line.
-    format!(
-        "if {{ df -k /overlay 2>/dev/null || df -k /; }} | awk '/%/ {{ f = $(NF-2) }} \
-         END {{ exit (f+0 < {SWAP_SPACE}) }}'; then {swap}{START_WPAD}; else echo 'Not \
-         started: The swap needs {SWAP_SPACE} kB of free flash space'; false; fi"
-    )
-}
-
-fn reinstall_wpad(su: &Setup) -> String {
-    let w = &su.wpad;
-    let command = if w.is_empty() {
-        install(su, "wpad-mbedtls")
-    } else if su.apk {
-        format!("apk update && apk del {w} && apk add {w}")
-    } else {
-        format!("opkg update && opkg remove {w} && opkg install {w}")
-    };
-    command + START_WPAD
-}
 
 #[cfg(test)]
 #[path = "doctor_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "full_wpad_tests.rs"]
+mod full_wpad_tests;

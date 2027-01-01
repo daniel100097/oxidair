@@ -306,6 +306,10 @@ reason for a difference before you change an expected result.
   that still reads its backups after its marker is gone keeps its file in the
   runtime directory until it is through (`REMOVE_LEFTOVERS` and `keep_backups`
   in [apply.rs](../crates/openwrt/src/apply.rs)).
+- **The full `wpad` comes with a script.** The recorded text of `-doctor` has a long command
+  that removes the basic package before it downloads the full one. A router on which the
+  download failed had none at all. [full-wpad.sh](packaging.md#the-full-wpad) has all files
+  first. The tests put its name in the place of the recorded command.
 - **hostapd can read its MAC list after a change without a Wi-Fi reload.** The
   apply ran with `umask 077` to its end, so the new
   `/var/run/hostapd-<interface>.maclist` was for root alone. hostapd runs as the
@@ -1645,7 +1649,7 @@ commands that write.
 | `mesh` | The MAC address of the wireless uplink against those of `br-lan` and the VLANs' bridges. Only a warning, when they are the same ([why](#the-address-of-the-station)) |
 | `gateway` | The IPv4 default route and the addresses of `br-lan`. Shared-LAN guests also need the gateway's neighbour entry and bridge port, which are not checked: The daemon's own look pings for them |
 | `radios`, `radios off` | [`Client::collect`](../crates/openwrt/src/collect.rs): Section, band and chip, and the radios disabled in UCI. `retry_setup_failed` in `ubus call network.wireless status` = netifd gave up starting a radio |
-| `hostapd`, `iw` | [`Client::features`](../crates/openwrt/src/apply.rs) (802.11k, 802.11v, 802.11r, RADIUS, the ciphers in `iw phy`), whether `hostapd -v` prints a version, the package lists for a basic build, and the free space of `/overlay` (or `/`): Below 3072 kB no swap command is printed |
+| `hostapd`, `iw` | [`Client::features`](../crates/openwrt/src/apply.rs) (802.11k, 802.11v, 802.11r, RADIUS, the ciphers in `iw phy`), whether `hostapd -v` prints a version, the package lists for a basic build, and the free space of `/overlay` (or `/`): Below 3072 kB no command is printed. Otherwise it is always [the same script](packaging.md#the-full-wpad) |
 | `hostapd-utils`, `nftables` | `hostapd_cli` and `nft` in `PATH` |
 | `kmod-nft-bridge`, `kmod-veth` | The loaded module or its file. For veth also `modules.builtin`, the relay's own `uowft` interface and the package list. The daemon itself makes a veth pair to find out |
 

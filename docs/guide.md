@@ -14,7 +14,7 @@ Oxidair makes an OpenWrt router show up in UniFi as a UniFi access point. This g
 - [5. Connect it to UniFi](#5-connect-it-to-unifi)
 - [Coming from unifi-openwrt](#coming-from-unifi-openwrt)
 - [6. Ten short checks](#6-ten-short-checks)
-- [7. When that works](#7-when-that-works): guests, mesh, Ethernet sockets
+- [7. When that works](#7-when-that-works): guests, mesh, Ethernet sockets, the full Wi-Fi package
 - [8. Updates](#8-updates)
 - [9. Back to unifi-openwrt](#9-back-to-unifi-openwrt)
 - [10. Remove everything](#10-remove-everything)
@@ -161,7 +161,7 @@ Type on the router:
 
 The router needs internet for this. Did a download fail, or was the power cut in the middle? Then type the same line again.
 
-It says `installed, disabled`: The program is there, and switched off. It may also print a long line about `wpad-basic`. That is only a tip, you don't need it now.
+It says `installed, disabled`: The program is there, and switched off. It may also print a line about `wpad-basic`. That is only a tip, you don't need it now.
 
 If it says `No space left on device` or `Only have ... available`, the router has too little storage. Nothing was installed and the router works as before.
 
@@ -202,7 +202,7 @@ Is there a line with **FAIL**? Type `oxidair -doctor` once more after two minute
 **WARN** is only a hint. Two are common:
 
 - `radios: All are disabled`: switch the Wi-Fi on first, see step 2.
-- `hostapd: ... is a basic build`: you can leave it like that at first.
+- `hostapd: ... is a basic build`: you can leave it like that at first. Later see [The full Wi-Fi package](#the-full-wi-fi-package).
 
 `oxidair -plan` should name your test Wi-Fi. Wi-Fi networks that you made in UniFi for all access points are in the list as well. The Wi-Fi that the router had until now is switched off.
 
@@ -305,6 +305,20 @@ uci set oxidair.main.uplink_port=lan1
 ```
 
 The names are on the router's web page under **Network → Interfaces → Devices**. If you aren't sure which one it is, leave the option out and ask in an issue.
+
+### The full Wi-Fi package
+
+OpenWrt comes with a small Wi-Fi package, `wpad-basic`. Help for phones that move between access points, and Wi-Fi with a user name and password (Enterprise), need the full one. `oxidair -doctor` tells you whether your router has the small one. Plug the network cable in, then type on the router:
+
+```sh
+sh /usr/lib/oxidair/full-wpad.sh
+```
+
+It downloads everything first, and the Wi-Fi stays on meanwhile. Then the Wi-Fi goes off for a minute or two. If the new package doesn't start, the old one comes back. At the end it says how it went. You can close the window while it works: type the same line again to see how far it is.
+
+- **`Nothing was changed`:** the line also says why, for example that the download failed. Try again later.
+- **The power was cut in the middle?** The router puts the small package back while it starts. Then type the line again.
+- **`There is no Wi-Fi`:** leave the cable in, and type the line again.
 
 ## 8. Updates
 

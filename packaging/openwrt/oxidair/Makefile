@@ -160,11 +160,7 @@ for f in /lib/apk/packages/wpad-basic*.list /lib/apk/packages/hostapd-basic*.lis
 	[ -f "$$f" ] || continue
 	b=$${f##*/}; b=$${b%.list}
 	echo "oxidair: $$b is a basic hostapd; a full one is recommended (802.11k/v, WPA-Enterprise, deny list):"
-	n=$$(echo $$b | sed 's/-basic//')
-	case "$$f" in
-	/lib/apk/*) echo "oxidair:   if { df -k /overlay 2>/dev/null || df -k /; } | awk '/%/ { f = \$$(NF-2) } END { exit (f+0 < 3072) }'; then apk update && { apk del $$b && apk add $$n || { apk del $$n; apk add $$b; }; } && /etc/init.d/wpad enable && /etc/init.d/wpad start; else echo 'Not started: The swap needs 3072 kB of free flash space'; false; fi" ;;
-	*) echo "oxidair:   if { df -k /overlay 2>/dev/null || df -k /; } | awk '/%/ { f = \$$(NF-2) } END { exit (f+0 < 3072) }'; then opkg update && { opkg remove $$b && opkg install $$n && hostapd -v 2>&1 | grep -q 'hostapd v' || { opkg remove $$n; opkg install $$b; }; } && /etc/init.d/wpad enable && /etc/init.d/wpad start; else echo 'Not started: The swap needs 3072 kB of free flash space'; false; fi" ;;
-	esac
+	echo "oxidair:   sh /usr/lib/oxidair/full-wpad.sh"
 	echo "oxidair:   (Wi-Fi restarts: Do it over a cable)"
 done
 [ "$$(uci -q get oxidair.main.enabled)" = 1 ] || {

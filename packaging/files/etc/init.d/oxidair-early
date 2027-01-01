@@ -9,6 +9,8 @@ boot() {
 	# A power cut ended an upgrade: The settings from before it (the package's prerm)
 	[ ! -s /etc/oxidair/config.upgrade ] || ! mv /etc/oxidair/config.upgrade /etc/config/oxidair ||
 		logger -t oxidair -p daemon.warn "An update of Oxidair was interrupted: The settings from before it are back. Install it again"
+	# Or the change to the full wpad. It has to be there before the Wi-Fi starts
+	/usr/lib/oxidair/full-wpad.sh boot
 	restore_pending || logger -t oxidair -p daemon.err "Unconfirmed settings could not be restored"
 	mesh_uplink_off
 	mesh_children_off

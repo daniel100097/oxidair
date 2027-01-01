@@ -65,8 +65,8 @@ counted in "WiFi Connectivity".
 - **All radios are switched on** in OpenWrt before you adopt it.
 - A **UniFi controller** in the same network: a UniFi gateway or console, or the Network application on a
   computer.
-- For some features a **full `wpad`** package instead of the basic one. You can change that later:
-  `oxidair -doctor` prints the command.
+- For some features a **full `wpad`** package instead of the basic one. You can
+  [change that later](docs/guide.md#the-full-wi-fi-package).
 
 The exact list, also for guest Wi-Fi, is in [Setup in detail](docs/setup.md#requirements-in-detail).
 

@@ -172,15 +172,8 @@ A full hostapd is recommended (802.11k/v, runtime deny list), but the
 package does not require one. Every wpad/hostapd variant, basic or full, provides the
 same virtual names, so a dependency could only name one concrete variant. That would
 choose the TLS library for you and would conflict with the `wpad-basic-*` that images
-ship. If a basic variant is installed, the install script says so. To swap it, use
-a cable, as the Wi-Fi restarts. The command puts the basic package back when the
-full one cannot be installed. Removing a package stops the `wpad` service, so it is
-enabled and started again. With less than 3072 kB of free flash space the swap does not
-start, because the way back could fail too:
-
-```sh
-if { df -k /overlay 2>/dev/null || df -k /; } | awk '/%/ { f = $(NF-2) } END { exit (f+0 < 3072) }'; then apk update && { apk del wpad-basic-mbedtls && apk add wpad-mbedtls || { apk del wpad-mbedtls; apk add wpad-basic-mbedtls; }; } && /etc/init.d/wpad enable && /etc/init.d/wpad start; else echo 'Not started: The swap needs 3072 kB of free flash space'; false; fi
-```
+ship. If a basic variant is installed, the install script says so and names
+[the command](#the-full-wpad).
 
 Optional extras include `usteer` (band steering), `alsa-utils` (Locate beep),
 `snmpd` and `ethtool` (additional Ethernet port counters). For traffic shaping
@@ -191,6 +184,47 @@ The package keeps `/etc/config/oxidair` as a conffile. It adds
 `/etc/oxidair` (adoption state, including the device key) and the link
 `/etc/unifi-openwrt` to sysupgrade's keep list, so an upgraded AP stays adopted,
 and the script that [switches the guest WLANs off](#an-openwrt-update) when the program is missing.
+
+### The full wpad
+
+```sh
+sh /usr/lib/oxidair/full-wpad.sh
+```
+
+[This script](../packaging/files/usr/lib/oxidair/full-wpad.sh) puts `wpad-mbedtls` in the
+place of `wpad-basic-mbedtls`, and the same for wolfssl, openssl and the `hostapd-basic-*`
+packages. It also installs one again that does not run, and a missing one. Use a cable: The
+Wi-Fi is off for a minute or two. It runs in the background, so it goes on when the SSH session
+ends. Type it again to watch it, or look at `logread -e oxidair`.
+
+1. **Download.** The package lists, the new package, what it needs and the router does not
+   have, and the old package for the way back. Each file is checked against the signed
+   lists. A download that stands still for a minute is ended and tried again. A feed that
+   does not answer does no harm when none of these files is in it. Up to here nothing has
+   changed.
+2. **Copy for the way back.** The old package goes to the flash, in
+   `/usr/lib/oxidair/wpad-back`.
+3. **Exchange.** From here on no network is needed. The script starts `hostapd`, runs `wifi up`
+   and waits up to two minutes until as many radios are up as before. Otherwise the old
+   package comes back.
+4. Oxidair restarts and uses what the new one can do. The copy is deleted.
+
+| | apk (25.12 and later) | opkg (23.05, 24.10) |
+|---|---|---|
+| Download | `apk fetch` into a cache directory of its own, with the names that `apk add --simulate` lists, then `apk verify` for each | `opkg --cache` with `install --download-only`, and `opkg download`. A second pass must find all files there and correct |
+| Exchange | One transaction, `apk --no-network add wpad-mbedtls '!wpad-basic-mbedtls'`. The download has to come first: apk removes the old package before it loads the new one | `opkg remove`, then `opkg install` with the same cache. `opkg install ./file.ipk` is no way without a network: With the same version in its lists opkg downloads it again |
+
+What can go wrong:
+
+| What | What happens |
+|---|---|
+| The download fails, or the router has no internet | Nothing is changed. Exit code 1 |
+| Less than 3072 kB of flash space or 16 MB of memory are free | It does not start |
+| UniFi has just sent new settings and they are not confirmed yet | It does not start |
+| Another `opkg` or `apk` runs, for example of the page in LuCI | It waits up to a minute for it |
+| The flash gets full in the middle, the new one does not start, or a radio stays off with it | The old package comes back from the files. Exit code 1 |
+| A power cut in the middle | At the next start, before the network and the Wi-Fi, `oxidair-early` puts the old package back from its copy on the flash, without a network. When the package manager cannot do it, because the cut has damaged its list of packages, the files are unpacked without it. Then run the script again |
+| Neither of them starts | Exit code 2. The copy stays, and each start of the router tries it again |
 
 ### The package unifi-openwrt
 

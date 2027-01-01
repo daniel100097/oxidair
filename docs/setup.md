@@ -35,11 +35,11 @@ that check your setup.
   the `wan` and `wan6` interfaces. Otherwise Wi-Fi clients get no address.
 - **Full wpad** (`wpad-mbedtls`, `wpad-wolfssl` or `wpad-openssl`) instead of
   `wpad-basic-*`: Needed for 802.11k/v and the runtime deny
-  list. Swap it over a cable with the command that `oxidair -doctor` prints (the
-  installer does this for you, the package only prints the command). It puts
-  the basic one back when the full one cannot be installed, and starts the
-  `wpad` service again. With less than 3072 kB of free flash space the swap
-  does not start.
+  list. Swap it over a cable with `sh /usr/lib/oxidair/full-wpad.sh` (the
+  installer does this for you, the package only names the command). It downloads
+  everything first, and the basic one comes back when the full one does not
+  start ([how it works](packaging.md#the-full-wpad)). With less than 3072 kB of
+  free flash space or 16 MB of free memory it does not start.
 - **Installed with the package:** `hostapd-utils` (immediate block/unblock),
   `kmod-nft-bridge` (guest isolation with bridge connection tracking and
   ordinary VLAN protection) and `kmod-veth` (fast roaming with UniFi APs).
@@ -70,11 +70,12 @@ together. This works with both package managers.
 cd /tmp/oxidair && sh install.sh
 ```
 
-The installer checks free flash, replaces a basic `wpad` with the full
-one from the package feed (and restores it on failure), adds `hostapd-utils`,
+The installer checks free flash, adds `hostapd-utils`,
 `kmod-nft-bridge`, `kmod-veth`, `usteer` and `alsa-utils`, installs `/usr/bin/oxidair`,
 `/etc/init.d/oxidair`, `/etc/init.d/oxidair-early`, `/etc/init.d/oxidair-guests` and
-`/etc/config/oxidair` (an existing config is kept), and prints the closest UniFi models.
+`/etc/config/oxidair` (an existing config is kept), replaces a basic `wpad` with the
+full one ([how](packaging.md#the-full-wpad), a failure leaves the basic one), and
+prints the closest UniFi models.
 
 ## Pick a model
 

@@ -393,8 +393,9 @@ fn packaged(name: &str) -> String {
 fn boot_script() {
     let dir = TempDir::new();
     let script = packaged("etc/init.d/oxidair-early")
-        // tools/takeover_test.sh runs that on an OpenWrt
+        // tools/takeover_test.sh and tools/full_wpad_test.sh run them on an OpenWrt
         .replace("/usr/lib/oxidair/takeover.sh boot", ":")
+        .replace("/usr/lib/oxidair/full-wpad.sh boot", ":")
         .replace(GUEST_BOOT_FILE, &format!("{dir}/rules"))
         .replace("/etc/oxidair/state/system_cfg.txt", &format!("{dir}/cfg"))
         .replace("/usr/bin/oxidair", &format!("{dir}/oxidair"))

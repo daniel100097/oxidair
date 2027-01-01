@@ -449,23 +449,22 @@ fn doctor_checks() {
     check(|_| {}, "OK    hostapd: |Full build");
     check(
         |a| a.setup = a.setup.replace("have hostapd\n", ""),
-        "FAIL  hostapd: |apk add wpad-mbedtls && /etc/init.d/wpad enable && /etc/init.d/wpad start",
+        "FAIL  hostapd: |there is no Wi-Fi. Fix: Over a cable: sh /usr/lib/oxidair/full-wpad.sh",
     );
     check(
         |a| {
             a.setup = a.setup.replace("have hostapd_runs\n", "") + "wpad wpad-mbedtls\n";
         },
         "FAIL  hostapd: |does not run, so there is no Wi-Fi. A full flash can cut the \
-         file off. Fix: Free some flash space, then over a cable: apk update && apk del \
-         wpad-mbedtls && apk add wpad-mbedtls && /etc/init.d/wpad enable",
+         file off. Fix: Free some flash space, then over a cable: sh \
+         /usr/lib/oxidair/full-wpad.sh",
     );
     check(
         |a| {
             a.setup = a.setup.replace("have hostapd_runs\n", "").replace("have apk\n", "")
                 + "wpad wpad-basic-mbedtls\n";
         },
-        "FAIL  hostapd: |opkg update && opkg remove wpad-basic-mbedtls && opkg install \
-         wpad-basic-mbedtls && /etc/init.d/wpad enable",
+        "FAIL  hostapd: |then over a cable: sh /usr/lib/oxidair/full-wpad.sh",
     );
     check(
         |a| {
@@ -474,15 +473,11 @@ fn doctor_checks() {
         },
         "WARN  hostapd: |without 802.11k, 802.11v, WPA-Enterprise. Fix: Over a cable, \
          as the Wi-Fi restarts (50000 kB of flash space are free, 3072 kB are needed): \
-         if { df -k /overlay 2>/dev/null || df -k /; } | awk '/%/ { f = $(NF-2) } END { \
-         exit (f+0 < 3072) }'; then apk update && { apk del wpad-basic-mbedtls && apk \
-         add wpad-mbedtls || { apk del wpad-mbedtls; apk add wpad-basic-mbedtls; }; } && \
-         /etc/init.d/wpad enable && /etc/init.d/wpad start; else echo 'Not started: The \
-         swap needs 3072 kB of free flash space'; false; fi",
+         sh /usr/lib/oxidair/full-wpad.sh",
     );
     check(
         |a| a.setup = a.setup.replace("free 50000", "free 3072") + "wpad wpad-basic-mbedtls\n",
-        "WARN  hostapd: |(3072 kB of flash space are free, 3072 kB are needed): if { df",
+        "WARN  hostapd: |(3072 kB of flash space are free, 3072 kB are needed): sh /usr",
     );
     check(
         |a| a.setup = a.setup.replace("free 50000", "free 3071") + "wpad wpad-basic-mbedtls\n",
@@ -491,9 +486,7 @@ fn doctor_checks() {
     );
     check(
         |a| a.setup = a.setup.replace("have apk\n", "") + "wpad wpad-basic-wolfssl\n",
-        "WARN  hostapd: |opkg update && { opkg remove wpad-basic-wolfssl && opkg \
-         install wpad-wolfssl && hostapd -v 2>&1 | grep -q 'hostapd v' || { opkg remove \
-         wpad-wolfssl; opkg install wpad-basic-wolfssl; }; } && /etc/init.d/wpad enable",
+        "WARN  hostapd: |3072 kB are needed): sh /usr/lib/oxidair/full-wpad.sh",
     );
     check(|a| a.features = a.features.replace("11v\n", ""), "WARN  hostapd: |no 802.11v");
     check(|a| a.fail = Some(("features", "exit status 2")), "WARN  hostapd: |cannot be read");
@@ -682,7 +675,7 @@ fn no_swap_without_space() {
     a.setup = a.setup.replace("free 50000", "free 1500") + "wpad wpad-basic-mbedtls\n";
     let (out, code) = a.run();
     assert_eq!(code, 0);
-    assert!(out.contains("1500 kB are free") && !out.contains("apk del"));
+    assert!(out.contains("1500 kB are free") && !out.contains(FULL_WPAD));
 }
 
 #[test]
@@ -785,18 +778,12 @@ fn golden_tools() {
         let got: Vec<_> = found.iter().map(|p| serde_json::json!({"pid":p.pid,"args":p.args})).collect();
         assert_eq!(serde_json::Value::Array(got), c.output, "{}", c.name);
     }
-    for c in base::golden::cases("uow/swap_wpad.jsonl") {
-        let su = Setup {
-            apk: c.input["apk"].as_bool().unwrap(),
-            basic_wpad: c.input["basic"].as_str().unwrap().into(),
-            ..Default::default()
-        };
-        assert_eq!(swap_wpad(&su, c.input["full"].as_str().unwrap()), c.output, "{}", c.name);
-    }
 }
 
 #[test]
 fn golden_doctor() {
+    // The commands that the recorded text has where there is a script now
+    let commands = base::golden::cases("uow/swap_wpad.jsonl");
     for c in base::golden::cases("uow/doctor.jsonl") {
         let input = &c.input;
         let mut a = Ap::golden(input);
@@ -808,104 +795,10 @@ fn golden_doctor() {
         a.resolve = Arc::new(move |_| Ok(ip.clone()));
         let (out, code) = a.run();
         let got = out.replace(a.dir.to_str().unwrap(), AP_STATE_DIR);
-        base::golden::same(&c.name, &got, c.output["text"].as_str().unwrap());
+        let want = c.output["text"].as_str().unwrap().to_string();
+        let want = commands.iter().fold(want, |t, c| t.replace(c.output.as_str().unwrap(), FULL_WPAD));
+        base::golden::same(&c.name, &got, &want);
         assert_eq!(code, c.output["code"], "{}", c.name);
-    }
-}
-
-fn run_swap(apk: bool, df: &str, fail: &str) -> std::process::Output {
-    let su = Setup { apk, basic_wpad: "wpad-basic-mbedtls".into(), ..Default::default() };
-    let swap = swap_wpad(&su, "wpad-mbedtls").replace("/etc/init.d/wpad", "wpad");
-    // Run the recommendation with shell functions standing in for every
-    // package and service operation. Only awk and grep are external.
-    let script = r#"package() {
-    case "$1" in del|remove) set -- remove "$2";; add|install) set -- add "$2";; esac
-    case "$2" in wpad-basic-mbedtls) set -- "$1 basic";; wpad-mbedtls) set -- "$1 full";; esac
-    echo "$1" >&2
-    [ "$1" != "$FAIL" ]
-}
-apk() { package "$@"; }
-opkg() { package "$@"; }
-hostapd() { [ "$FAIL" = hostapd ] || echo 'hostapd v2.12-devel' >&2; return 1; }
-wpad() { echo "wpad $1" >&2; }
-"#;
-    std::process::Command::new("/bin/sh")
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("FAIL", fail)
-        .args(["-c", &format!("{script}df() {{\n{df}\n}}\n{swap}")])
-        .output()
-        .unwrap()
-}
-
-fn df_stub(device: &str, free: i64) -> String {
-    format!(
-        "echo 'Filesystem           1K-blocks      Used Available Use% Mounted \
-         on'\nprintf '%b 60000 1000 {free} 2%% /overlay\\n' '{device}'"
-    )
-}
-
-#[test]
-fn swap() {
-    for apk in [true, false] {
-        let back = "update,remove basic,add full,remove full,add basic,wpad enable,wpad start";
-        for (fail, want) in [
-            ("", "update,remove basic,add full,wpad enable,wpad start"),
-            ("update", "update"),
-            ("remove basic", "update,remove basic,remove full,add basic,wpad enable,wpad start"),
-            ("add full", back),
-            ("hostapd", back),
-        ] {
-            if apk && fail == "hostapd" {
-                continue;
-            }
-            let out = run_swap(apk, &df_stub("/dev/loop0", 3072), fail);
-            assert_eq!(
-                String::from_utf8_lossy(&out.stderr).trim().replace('\n', ","),
-                want,
-                "apk {apk}, {fail}"
-            );
-        }
-    }
-}
-
-#[test]
-fn swap_needs_space() {
-    for (df, starts) in [
-        (df_stub("/dev/loop0", 3072), true),
-        (df_stub("/dev/loop0", 3071), false),
-        (df_stub("/dev/loop0", 0), false),
-        (df_stub("/dev/a-device-with-a-long-name\\n", 50000), true),
-        (df_stub("/dev/a-device-with-a-long-name\\n", 1500), false),
-        (format!("[ \"$2\" = /overlay ] && return 1\n{}", df_stub("/dev/root", 50000)), true),
-        (format!("[ \"$2\" = /overlay ] && return 1\n{}", df_stub("/dev/root", 1500)), false),
-        ("return 1".into(), false),
-    ] {
-        for apk in [true, false] {
-            let out = run_swap(apk, &df, "");
-            assert_eq!(out.status.success(), starts, "{df}");
-            assert_eq!(!out.stderr.is_empty(), starts, "{df}");
-            assert_eq!(
-                String::from_utf8_lossy(&out.stdout),
-                if starts { "" } else { "Not started: The swap needs 3072 kB of free flash space\n" }
-            );
-        }
-    }
-}
-
-#[test]
-fn swap_text() {
-    for (name, basic, full, opkg) in [
-        ("packaging/install.sh", "$basic", "$full", true),
-        ("docs/packaging.md", "wpad-basic-mbedtls", "wpad-mbedtls", false),
-    ] {
-        let text = fs::read_to_string(base::golden::root().join(name)).unwrap();
-        for apk in [true, false] {
-            let su = Setup { apk, basic_wpad: basic.into(), ..Default::default() };
-            if apk || opkg {
-                assert!(text.contains(&swap_wpad(&su, full)), "{name}");
-            }
-        }
     }
 }
 
@@ -931,13 +824,7 @@ fn swap_text_postinst() {
             .args(["-c", &script])
             .output()
             .unwrap();
-        let su = Setup {
-            apk: list.contains("apk"),
-            basic_wpad: "wpad-basic-mbedtls".into(),
-            ..Default::default()
-        };
-        let want = swap_wpad(&su, "wpad-mbedtls");
         let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
-        assert!(out.status.success() && text.contains(&format!("oxidair:   {want}\n")), "{text}");
+        assert!(out.status.success() && text.contains(&format!("oxidair:   {FULL_WPAD}\n")), "{text}");
     }
 }

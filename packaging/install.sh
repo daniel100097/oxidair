@@ -34,22 +34,6 @@ if pm_has unifi-openwrt; then
 fi
 if [ "$1" != "--no-packages" ]; then
 	say "updating package lists"; pm_update
-	# full hostapd (802.11k/v, EAP, runtime deny list): Replace a basic wpad.
-	# The basic one comes back when the full one cannot be installed
-	basic=$(for p in wpad-basic-mbedtls wpad-basic-wolfssl wpad-basic-openssl wpad-basic; do pm_has $p && echo $p; done | head -1)
-	if [ -n "$basic" ]; then
-		full=$(echo "$basic" | sed 's/-basic//')
-		say "replacing $basic with $full (Wi-Fi restarts once)"
-		# from the repo only (apk refuses locally fetched files); the AP keeps
-		# its cable connection while Wi-Fi is down for a moment
-		# the same text as in the doctor (crates/oxidair/src/doctor.rs, swap_wpad)
-		if command -v apk >/dev/null; then
-			if { df -k /overlay 2>/dev/null || df -k /; } | awk '/%/ { f = $(NF-2) } END { exit (f+0 < 3072) }'; then apk update && { apk del $basic && apk add $full || { apk del $full; apk add $basic; }; } && /etc/init.d/wpad enable && /etc/init.d/wpad start; else echo 'Not started: The swap needs 3072 kB of free flash space'; false; fi || die "no swap, or it failed: Check that $basic is installed and that Wi-Fi works"
-		else
-			if { df -k /overlay 2>/dev/null || df -k /; } | awk '/%/ { f = $(NF-2) } END { exit (f+0 < 3072) }'; then opkg update && { opkg remove $basic && opkg install $full && hostapd -v 2>&1 | grep -q 'hostapd v' || { opkg remove $full; opkg install $basic; }; } && /etc/init.d/wpad enable && /etc/init.d/wpad start; else echo 'Not started: The swap needs 3072 kB of free flash space'; false; fi || die "no swap, or it failed: Check that $basic is installed and that Wi-Fi works"
-		fi
-		pm_has "$full" || die "$full could not be installed, $basic restored"
-	fi
 	for p in hostapd-utils kmod-nft-bridge kmod-veth; do pm_has $p || pm_add $p; done
 	for p in usteer alsa-utils; do pm_has $p || pm_add $p || say "optional $p not installed"; done
 	if [ -x /etc/init.d/usteer ]; then
@@ -83,6 +67,13 @@ else
 	uci commit oxidair
 fi
 mkdir -p /etc/oxidair/state && chmod 700 /etc/oxidair /etc/oxidair/state
+
+# full hostapd (802.11k/v, EAP, runtime deny list) in the place of a basic one. Last:
+# The way back after a power cut needs the scripts from above
+if [ "$1" != "--no-packages" ]; then
+	basic=$(for p in wpad-basic-mbedtls wpad-basic-wolfssl wpad-basic-openssl wpad-basic; do ! pm_has $p || echo $p; done | head -1)
+	[ -z "$basic" ] || sh /usr/lib/oxidair/full-wpad.sh || say "everything else is installed. To try the full wpad again: sh /usr/lib/oxidair/full-wpad.sh"
+fi
 
 say "closest UniFi models for this AP:"
 /usr/bin/oxidair -ap local -mac "$(cat /sys/class/net/br-lan/address)" -suggest 2>/dev/null | sed 's/^/  /'
