@@ -63,15 +63,32 @@ fn golden_scripts() {
             "wifi_state_script" => WIFI_STATE_SCRIPT.into(),
             "guest_dns_stop" => GUEST_DNS_STOP.into(),
             "portal_stop" => PORTAL_STOP.into(),
-            "guest_nat" => guest_nat(false),
-            "guest_nat_vlan" => guest_nat(true),
+            "guest_nat" => guest_nat(false, "br-lan"),
+            "guest_nat_vlan" => guest_nat(true, "br-lan"),
             name => panic!("{name}"),
         };
-        same(&c.name, &got, text(&c.output));
+        same(&c.name, &got, &changed_script(&c.name, text(&c.output)));
     }
     for c in cases("openwrt/portal_start.jsonl") {
         same(&c.name, &portal_start(text(&c.input)), text(&c.output));
     }
+}
+
+/// A recorded script with what we changed on purpose, and why
+/// (testdata/changed).
+pub(crate) fn changed_script(name: &str, recorded: &str) -> String {
+    let file = base::golden::root().join("testdata/changed/openwrt/scripts.jsonl");
+    let mut script = recorded.to_string();
+    for line in std::fs::read_to_string(file).unwrap().lines() {
+        let c: Value = serde_json::from_str(line).unwrap();
+        if text(&c["script"]) != name {
+            continue;
+        }
+        let (from, to) = (text(&c["from"]), text(&c["to"]));
+        assert!(!text(&c["why"]).is_empty() && script.contains(from), "{name}: nothing to change: {from}");
+        script = script.replace(from, to);
+    }
+    script
 }
 
 /// The recorded rules with what we changed on purpose. testdata/changed holds
@@ -113,7 +130,7 @@ fn golden_ruleset() {
         }
     }
     for c in cases("openwrt/guest_closed.jsonl") {
-        let got = guest_closed(&texts(&c.input["ifnames"]), text(&c.input["gateway_mac"]));
+        let got = guest_closed(&texts(&c.input["ifnames"]), ("br-lan", text(&c.input["gateway_mac"])));
         same_rules(&c.name, &got, &c.output);
     }
 }

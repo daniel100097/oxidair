@@ -17,6 +17,7 @@ use base::{bail, clock, Dur, Result, Time};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::net::{IpAddr, Ipv4Addr};
+use translate::MGMT_BRIDGE;
 
 /// The boot ID scopes the kernel's association time to a single AP boot.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -62,6 +63,7 @@ pub struct GuestGrant {
 pub(crate) const GUEST_STATION_SCRIPT: &str = r#"set -e
 cat /proc/sys/kernel/random/boot_id
 cat /proc/net/arp
+[ ! -d /sys/class/net/br-oxmgmt/bridge ] || echo moved
 for obj in $(ubus list 'hostapd.*'); do
   dev="${obj#hostapd.}"
   br=$(readlink "/sys/class/net/$dev/master") || br=
@@ -75,10 +77,10 @@ done
 /// Names the bridge whose neighbours a device of /proc/net/arp has. Under VLAN
 /// filtering the address of br-lan is on br-lan.1.
 fn neighbor_table(dev: &str) -> &str {
-    if dev == "br-lan.1" {
-        return "br-lan";
+    match dev {
+        "br-lan.1" => "br-lan",
+        _ => dev,
     }
-    dev
 }
 
 /// The IPv4 neighbours on one bridge.
@@ -108,8 +110,11 @@ pub(crate) fn parse_guest_stations(data: &str) -> Result<Stations> {
     // after a change to a WLAN on another VLAN. Only the bridge of its
     // interface counts.
     let mut tables: BTreeMap<&str, Neighbors> = BTreeMap::new();
+    // With Network Override br-lan is a network without an address of the AP
+    let mut moved = false;
     for line in sections.next().unwrap_or_default().split('\n') {
         let f: Vec<&str> = line.split_whitespace().collect();
+        moved |= f == ["moved"];
         let [ip, _, "0x2", mac, _, dev] = *f.as_slice() else { continue };
         let mac = mac.to_lowercase();
         let Some(ip) = ip.parse().ok().filter(|ip| is_global_unicast(*ip) && mac_ok(&mac)) else { continue };
@@ -160,11 +165,12 @@ pub(crate) fn parse_guest_stations(data: &str) -> Result<Stations> {
                 stations.remove(&mac);
                 continue;
             }
-            let vlan = vlan_bridge_ok(bridge);
+            let own = if moved { MGMT_BRIDGE } else { "br-lan" };
+            let vlan = vlan_bridge_ok(bridge) || moved && bridge == "br-lan";
             let ambiguous = near.is_some_and(|n| n.ambiguous.contains(&mac));
             let ip = near.and_then(|n| n.ips.get(&mac)).copied().filter(|_| !ambiguous);
             let since = since.get(&mac).copied().unwrap_or_default();
-            if c.authorized && (ip.is_some() || vlan || bridge == "br-lan") && station_since(since) {
+            if c.authorized && (ip.is_some() || vlan || bridge == own) && station_since(since) {
                 let missing = !vlan && ip.is_none() && !ambiguous;
                 let (iface, boot, since) = (iface.into(), boot.into(), since.into());
                 stations.insert(mac, GuestStation { iface, boot, since, ip, vlan, missing });

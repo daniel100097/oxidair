@@ -144,7 +144,6 @@ impl Core {
         }
     }
 
-    /// Tells the other threads after a change of the state.
     /// The address of the AP that the daemon runs on, as just read. It changes
     /// with a lease, and with the network that the controller chooses for the AP.
     pub(crate) fn follow_address(&mut self, s: &Snapshot) {
@@ -154,6 +153,7 @@ impl Core {
         }
     }
 
+    /// Tells the other threads after a change of the state.
     pub(crate) fn publish(&self) {
         let s = &self.x.s;
         let live = Live {

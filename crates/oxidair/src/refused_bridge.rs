@@ -5,7 +5,7 @@ use crate::guest::GuestRuntime;
 use crate::vlan_guard::guarded_plan;
 use base::ignore;
 use std::path::{Path, PathBuf};
-use translate::{Cfg, Features, Op, Plan, UCI};
+use translate::{Cfg, Features, Op, Plan, MGMT_BRIDGE, MGMT_DEVICE, UCI};
 
 pub(crate) fn refused_path(cfg_path: &Path) -> PathBuf {
     cfg_path.with_file_name("network-refused.txt")
@@ -20,6 +20,8 @@ pub(crate) fn management_key(key: &str) -> bool {
             | "network.lan.gateway"
             | "network.lan.dns"
             | "network.lan.device"
+            | "network.uowmgmt"
+            | "network.uowmgmt.ports"
     )
 }
 
@@ -54,7 +56,8 @@ pub(crate) fn network_plan(
     f: &Features,
 ) -> Plan {
     let guarded = guard.is_some();
-    let mut p = guarded_plan(guard, cfg, cur, f);
+    let mut guard = guard;
+    let mut p = guarded_plan(guard.as_deref_mut(), cfg, cur, f);
     let path = refused_path(cfg_path);
     let Ok(old) = read_file(&path) else { return p };
     if p.no_radios {
@@ -62,7 +65,10 @@ pub(crate) fn network_plan(
     }
     const LAN_DEVICE: &str = "uci set network.lan.device=";
     let mut previous = refused_sig(&text(old));
-    let bridge = previous.contains(LAN_DEVICE);
+    // Network Override: To a VLAN, to another one, or back. Nothing but the
+    // address of the AP waits then.
+    let moved = previous.contains(MGMT_BRIDGE) || previous.contains("network.uowmgmt");
+    let bridge = !moved && previous.contains(LAN_DEVICE);
     // Without the port map a LAN move may be absent from this reading
     // even though the controller settings are unchanged.
     let ports_missing = f.switch_ports.is_empty() || f.switch_uplink.is_empty() && f.uplink_port.is_empty();
@@ -77,7 +83,15 @@ pub(crate) fn network_plan(
         }
         return p;
     }
-    if bridge {
+    if moved {
+        p = guarded_plan(guard, cfg, cur, &Features { keep_management: true, ..f.clone() });
+        let part = |op: &Op| op.key == "network.lan.device" || op.key.starts_with(MGMT_DEVICE);
+        if p.ops.iter().any(part) {
+            // The ports of br-lan change too, and the AP's own port with them
+            p = translate::plan(cfg, cur, &Features { refused_bridge: true, ..f.clone() });
+        }
+        p.notes.push("network: in the network that UniFi chose for the AP (Network Override) the controller did not answer, and it was rolled back: the AP keeps its network until the choice in UniFi changes".into());
+    } else if bridge {
         p = translate::plan(cfg, cur, &Features { refused_bridge: true, ..f.clone() });
         p.notes.push("network: keeping the current LAN bridge after rollback. New VLAN WLANs wait for a change in UniFi".into());
     } else {

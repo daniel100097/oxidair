@@ -24,6 +24,12 @@ fn golden_mesh_scripts() {
             "\tmv /etc/oxidair/mesh.sh.new",
             "\tfsync /etc/oxidair/mesh.sh.new 2>/dev/null || sync\n\tmv /etc/oxidair/mesh.sh.new",
         );
+        // The installing script holds the watcher too.
+        let want = if want.contains("armed() {") {
+            crate::guest_golden_tests::changed_script("mesh_script", &want)
+        } else {
+            want
+        };
         base::golden::same(&c.name, &script, &want);
     }
 }

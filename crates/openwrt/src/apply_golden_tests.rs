@@ -119,7 +119,10 @@ fn golden_scripts() {
             "confirm_script" => confirm_script(text(&c.input)),
             "cleanup_script" => cleanup_script(text(&c.input)),
             "boot_restore" => boot_restore(),
-            "recover_live" => as_recorded(&recover_live(), &[(&keep_backups("$id"), "", 1)]),
+            "recover_live" => as_recorded(
+                &recover_live(),
+                &[(&keep_backups("$id"), "", 1), (WIFI_OUT_OF_MANAGEMENT, "", 1)],
+            ),
             "rollback_status" => ROLLBACK_STATUS.into(),
             "archive_rollback" => archive_rollback(),
             "feature_script" => feature_script(),
@@ -139,7 +142,7 @@ fn golden_scripts() {
             same(&c.name, &format!("{first}\n{rest}"), &want);
             continue;
         }
-        same(&c.name, &got, text(&c.output));
+        same(&c.name, &got, &guest_golden_tests::changed_script(&c.name, text(&c.output)));
     }
     for c in cases("openwrt/restore_script.jsonl") {
         same(&c.name, &restore_script(text(&c.input["id"]), c.input["timer"] == true), text(&c.output));
@@ -149,7 +152,10 @@ fn golden_scripts() {
             &c.name,
             &as_recorded(
                 &rollback_now_script(text(&c.input["id"]), c.input["wired_only"] == true),
-                &[(&keep_backups(text(&c.input["id"])), "", 1)],
+                &[
+                    (&keep_backups(text(&c.input["id"])), "", 1),
+                    (WIFI_OUT_OF_MANAGEMENT, "", usize::from(c.input["wired_only"] != true)),
+                ],
             ),
             text(&c.output),
         );
@@ -329,8 +335,9 @@ fn golden_client_commands() {
         let (result, r) = call(&cl, &c.name, &c.input["args"]);
         let sent = sent.lock().unwrap();
         for (i, (got, want)) in sent.iter().zip(c.output["sent"].as_array().unwrap()).enumerate() {
-            // Only the recovery after a lost timer has the added line.
-            let cmd = live_as_recorded(&got.0.replace(&keep_backups("$id"), ""));
+            // Only the recovery after a lost timer has the added lines.
+            let cmd = got.0.replace(&keep_backups("$id"), "").replace(WIFI_OUT_OF_MANAGEMENT, "");
+            let cmd = live_as_recorded(&cmd);
             same_but_for_flash(&format!("{}: command {i}", c.name), &cmd, text(&want["cmd"]));
             assert_eq!(json!(got.1), want["stdin"], "{}: stdin {i}", c.name);
         }

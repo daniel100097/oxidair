@@ -206,7 +206,41 @@ fn script_network_reloads_wifi_after_netifd() {
 
     // rollback_now must also wait for network reload before restarting wifi when network was backed up.
     let now = rollback_now_script("NET3", false);
-    assert!(now.contains(&detached("wifi")), "{now}");
+    assert!(now.replace(WIFI_OUT_OF_MANAGEMENT, "").contains(&detached("wifi")), "{now}");
+}
+
+// network.lan moves to another bridge: The Wi-Fi leaves the old one before the
+// network reload and comes back after it, on each way.
+#[test]
+fn wifi_out_of_a_moving_bridge() {
+    let to = || [set("network.lan.device", translate::MGMT_BRIDGE), set("wireless.ap0.network", "uowlan")];
+    let add = || Op::add(translate::MGMT_DEVICE, "device");
+    let port = || Op::list(format!("{}.ports", translate::MGMT_DEVICE), vec!["eth0.30".into()], "eth0.20");
+    let gone = || Op::del(translate::MGMT_DEVICE, "device");
+    let order = |text: &str| {
+        let steps = ["wifi down; sleep 2; ", "/etc/init.d/network reload; sleep 3; ", "|| true; wifi)"];
+        let at: Vec<_> = steps.iter().map(|s| text.find(s)).collect();
+        assert!(at.iter().all(Option::is_some) && at.is_sorted(), "{at:?}: {text}");
+        assert!(!text.contains("wifi reload"), "{text}");
+    };
+    let [a, b] = to();
+    for ops in [vec![a, b, add()], vec![port()], vec![gone()]] {
+        let sc = script(&ops, "MOVE");
+        let (timer, main) = split_timer(&sc);
+        order(main);
+        order(timer);
+    }
+    let sc = script(&[port()], "MOVE");
+    assert!(sc.contains("addr show dev br-uow30 ") && sc.contains("ip rule del from $a pref 990"), "{sc}");
+    let bad = |v: &str| Op::list(format!("{}.ports", translate::MGMT_DEVICE), vec![v.into()], "");
+    for v in ["eth0.30;reboot", "eth0.$(reboot)", "eth0", "eth0.", "eth0.99999"] {
+        assert!(!script(&[bad(v)], "MOVE").contains("ip rule del"), "{v}");
+    }
+    for text in [rollback_now_script("MOVE", false), crate::restore::recover_live()] {
+        let at = [text.find("wifi down; sleep 2; fi; /etc/init.d/network reload"), text.find("sleep 3")];
+        assert!(at.iter().all(Option::is_some) && at.is_sorted(), "{text}");
+    }
+    assert!(!rollback_now_script("MOVE", true).contains("wifi down"), "a wired AP");
 }
 
 // A live plan gets today's script with only the Wi-Fi reload swapped for

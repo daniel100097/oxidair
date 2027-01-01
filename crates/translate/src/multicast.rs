@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+use crate::management::{Management, LAN_INTERFACE, MGMT_DEVICE};
 use crate::{diff, list_eq, vlan::is_uow_vlan, Cfg, Features, Op, Opts, Plan, UCI};
 use base::{net::ifname_ok, text::hex, StrMap};
 use std::collections::{BTreeMap, BTreeSet};
@@ -57,6 +58,7 @@ impl MulticastWLANs {
         f: &Features,
         vids: &[String],
         vlan_ops: &[Op],
+        management: &Management,
         r: &mut Plan,
     ) -> BTreeSet<String> {
         let mut devices = Cfg::new();
@@ -80,8 +82,15 @@ impl MulticastWLANs {
             }
         }
         for id in vids {
-            devices.insert(format!("uow{id}"), format!("network.uowvlan{id}"));
+            let own = *id == management.vid;
+            let dev = if own { MGMT_DEVICE.into() } else { format!("network.uowvlan{id}") };
+            devices.insert(format!("uow{id}"), dev);
         }
+        let lan_key = if management.vid.is_empty() {
+            "network.lan.device".to_string()
+        } else {
+            format!("{LAN_INTERFACE}.device")
+        };
         let mut enabled = BTreeSet::new();
         let mut keep = BTreeSet::new();
         for (network, group) in &self.0 {
@@ -93,13 +102,13 @@ impl MulticastWLANs {
             let filter_key = format!("{dev}.vlan_filtering");
             let mut ports = multicast_ports(cur.s(&port_key));
             let mut filtering = cur.s(&filter_key);
-            let mut lan = cur.s("network.lan.device");
+            let mut lan = cur.s(&lan_key);
             for op in vlan_ops {
                 if op.key == port_key {
                     ports = op.values().to_vec();
                 } else if op.key == filter_key {
                     filtering = op.value();
-                } else if op.key == "network.lan.device" {
+                } else if op.key == lan_key {
                     lan = op.value();
                 }
             }

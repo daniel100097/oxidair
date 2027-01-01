@@ -6,6 +6,7 @@
 use crate::acs::radio_channels;
 use crate::client::{sh_quote, sprintf, Client};
 use crate::collect::{decode, reading, Snapshot};
+use crate::guest_vlan::{vlan_id_ok, GUEST_VLAN_PREF};
 use crate::liveacl::{live_acl, live_block, live_outcome};
 use crate::restore::{file_helpers, restore_files, RESTORE_LOCK};
 use crate::scan::SCAN_IFACE;
@@ -128,15 +129,46 @@ pub(crate) fn live_apply_script(
     Ok((batch, script.replacen(&reload, &block, 1)))
 }
 
-/// Whether ops change bridge VLAN filtering or network.lan.device (for example
-/// br-lan <-> br-lan.1). On OpenWrt 25.12, netifd drops default-network AP
+/// Before a network reload that moves network.lan to or from the bridge of the
+/// AP's own VLAN. netifd puts a WLAN back into `lan` while `lan` still has its old
+/// bridge, and the WLAN then keeps that bridge alive without a port (seen on
+/// 24.10.8 each time). So the Wi-Fi leaves the bridges first. It is `wifi` that
+/// starts it again, not `wifi reload`.
+const WIFI_OUT: &str = "wifi down; sleep 2; ";
+/// The same where the change is not known: The bridge is there, or will be.
+pub(crate) const WIFI_OUT_OF_MANAGEMENT: &str = "if [ -e /sys/class/net/br-oxmgmt ] || grep -qs br-oxmgmt /etc/config/network; then wifi down; sleep 2; fi; ";
+
+/// The AP can have an address on a guest VLAN for the portal, and a rule that
+/// sends what comes from there to a table without a default route
+/// (guest_vlan.rs). When that VLAN becomes the AP's own, the AP usually gets the
+/// same address and would reach nobody. The daemon removes the rest of it later.
+fn leave_guest_vlan(ops: &[Op]) -> String {
+    let ports = ops.iter().filter(|op| op.key == format!("{}.ports", translate::MGMT_DEVICE));
+    let ids = ports.flat_map(Op::values).filter_map(|p| p.rsplit_once('.')).map(|(_, id)| id);
+    let mut out = String::new();
+    for id in ids.filter(|id| vlan_id_ok(id)) {
+        _ = write!(
+            out,
+            r"for a in $(ip -4 -o addr show dev br-uow{id} 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p'); do ip rule del from $a pref {GUEST_VLAN_PREF}; done; "
+        );
+    }
+    out
+}
+
+fn moves_management(ops: &[Op]) -> bool {
+    ops.iter().any(|op| op.key.starts_with(translate::MGMT_DEVICE))
+}
+
+/// Whether ops change bridge VLAN filtering, network.lan.device (for example
+/// br-lan <-> br-lan.1) or the bridge with the AP's own VLAN. On OpenWrt 25.12, netifd drops default-network AP
 /// interfaces from the bridge across that transition unless wifi reload runs
 /// after /etc/init.d/network reload settles.
 fn needs_bridge_wifi_reload(ops: &[Op]) -> bool {
-    ops.iter().any(|op| {
-        op.key == "network.lan.device"
-            || (op.key.starts_with("network.") && op.key.ends_with(".vlan_filtering"))
-    })
+    moves_management(ops)
+        || ops.iter().any(|op| {
+            op.key == "network.lan.device"
+                || (op.key.starts_with("network.") && op.key.ends_with(".vlan_filtering"))
+        })
 }
 
 /// Builds the uci batch and the shell script for `apply`.
@@ -181,6 +213,10 @@ pub(crate) fn scheduled_apply_script(
             log_changed = true;
         }
     }
+    let out = if moves_management(ops) { leave_guest_vlan(ops) + WIFI_OUT } else { String::new() };
+    if !out.is_empty() {
+        wifi = remove_scan_iface() + "wifi";
+    }
     let bridge_wifi = pkgs.contains("network") && needs_bridge_wifi_reload(ops);
     let bridge_only = bridge_wifi && !pkgs.contains("wireless");
     let (mut packages, mut commit, mut reload) = (Vec::new(), Vec::new(), Vec::new());
@@ -206,7 +242,7 @@ pub(crate) fn scheduled_apply_script(
             // vlan_filtering or network.lan.device, reload Wi-Fi after netifd
             // settles so AP interfaces re-attach to the rebuilt bridge.
             _ if bridge_wifi => reload.push(format!(
-                "(trap \"\" HUP; set +e; sleep 1; /etc/init.d/network reload; sleep 3; {wifi}) </dev/null >/dev/null 2>&1 &"
+                "(trap \"\" HUP; set +e; sleep 1; {out}/etc/init.d/network reload; sleep 3; {wifi}) </dev/null >/dev/null 2>&1 &"
             )),
             _ => reload.push("(sleep 1; /etc/init.d/network reload) </dev/null >/dev/null 2>&1 &".into()),
         }
@@ -428,7 +464,7 @@ pub(crate) fn restore_script(id: &str, timer: bool) -> String {
 }
 
 const RELOAD_NOW: &str = r#"if [ -f /etc/config/network.pre-unifi-%[1]s ]; then
-	(trap "" HUP; set +e; sleep 1; /etc/init.d/network reload; sleep 3; wifi) </dev/null >/dev/null 2>&1 &
+	(trap "" HUP; set +e; sleep 1; %[2]s/etc/init.d/network reload; sleep 3; wifi) </dev/null >/dev/null 2>&1 &
 else
 	wifi
 fi"#;
@@ -442,7 +478,7 @@ const RELOAD_NOW_SYSTEM: &str = r"
 /// Builds the immediate rollback script for apply id.
 pub(crate) fn rollback_now_script(id: &str, wired_only: bool) -> String {
     let reload = if wired_only { RELOAD_NOW_WIRED } else { RELOAD_NOW };
-    let reload = sprintf(&[RELOAD_NOW_SYSTEM, reload].concat(), &[id]);
+    let reload = sprintf(&[RELOAD_NOW_SYSTEM, reload].concat(), &[id, WIFI_OUT_OF_MANAGEMENT]);
     let claimed = "mv \"$pending\" \"$active\" || exit 1\n";
     let restore = restore_script(id, false).replacen(claimed, &[claimed, &keep_backups(id)].concat(), 1);
     [RUN_DIR_SCRIPT, "\n", &restore, &reload, "\n", &cleanup_script(id)].concat()
@@ -809,6 +845,8 @@ pub(crate) fn radio_features(out: Option<&[u8]>, snap: Option<&Snapshot>) -> Fea
         ..Features::default()
     };
     let Some(snap) = snap else { return f };
+    f.mac.clone_from(&snap.mac);
+    f.swconfig = snap.ports.iter().any(|p| !p.switch.is_empty());
     f.no_radios = snap.radios.is_empty() && snap.off_radios.is_empty();
     f.phys = Some(snap.radio_names());
     f.sections = snap.radio_sections();

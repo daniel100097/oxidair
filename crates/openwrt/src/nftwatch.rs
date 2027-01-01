@@ -4,7 +4,7 @@
 //! for an inform, the reader can install the cut-off.
 
 use crate::client::lock;
-use crate::guest::{guest_closed_table, GUEST_PORT_RULES};
+use crate::guest::{guest_closed_table, GUEST_PORT_RULES, NO_GATEWAY};
 use crate::guest_vlan::vlan_local_rules;
 use crate::nftwatch_linux::{listen, Gone, Reader, ANY};
 use crate::Client;
@@ -120,7 +120,7 @@ impl Shared {
                 // has just loaded. Do not share the main loop's staging file.
                 // The line of its own is for nft 1.0.8 (OpenWrt 23.05), which
                 // wants the content in a block after it.
-                if let Ok(rules) = guest_closed_table(&s.names, "") {
+                if let Ok(rules) = guest_closed_table(&s.names, NO_GATEWAY) {
                     let rules = format!("create table bridge unifi_guest\n{rules}");
                     ignore(self.ap.run_stdin("nft -f -", rules.as_bytes()));
                 }
@@ -278,7 +278,7 @@ mod tests {
         let nft = |cmd: &str| base::exec::either(ap.run(&format!("nft {cmd}")));
         let there = || String::from_utf8(nft("list table bridge unifi_guest")).unwrap();
         let names = vec!["phy0-ap1".to_string()];
-        let rules = crate::guest::guest_closed(&names, "").unwrap();
+        let rules = crate::guest::guest_closed(&names, NO_GATEWAY).unwrap();
         ap.run_stdin("nft -f -", rules.as_bytes()).unwrap();
         nft("add table ip unifi_guest_nat");
         let w = NFTWatch::new(ap.clone());

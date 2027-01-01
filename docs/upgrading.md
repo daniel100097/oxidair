@@ -78,5 +78,10 @@ alone can leave the [portal VLAN services and rules](internals.md#portal-on-a-vl
 in place. Check the saved OpenWrt settings against your backup. A reboot
 keeps those settings.
 
+Switch Network Override off in UniFi first too, and wait until the AP has its address
+in the untagged network again. Older versions do not know the
+[bridge for the AP's own VLAN](internals.md#management-vlan-network-override): They would put the
+untagged WLANs into that VLAN. Without the package the AP stays in the VLAN.
+
 After a way back to unifi-openwrt the old version switches the guest WLANs on again when it applies the
 settings. Check them before you let guests in.

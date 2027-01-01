@@ -8,6 +8,8 @@
 //! changes the native VLAN or excludes a network. Keep the known uplink
 //! native on VLAN 1 and move network.lan and Wi-Fi to br-lan.<vid>.
 
+use crate::management::{wanted, Management, Wanted, LAN_INTERFACE, MGMT_BRIDGE, MGMT_DEVICE};
+use crate::network::uplink_bridge;
 use crate::ppsk::{has_tagged_key, private_keys, PrivateKey};
 use crate::{encryption, indices, Cfg, Features, Op, Plan, UCI};
 use base::StrMap;
@@ -17,16 +19,26 @@ pub(crate) fn valid_vlan_id(id: &str) -> bool {
     !id.starts_with(['0', '+']) && matches!(id.parse::<u16>(), Ok(1..=4094))
 }
 
-/// VAP devname -> VLAN id. VLAN 1 belongs to network.lan.
+/// VAP devname -> VLAN id. VLAN 1 belongs to network.lan. With Network
+/// Override the WLANs of the AP's own VLAN are in the bridge without a number.
 pub(crate) fn bridge_vlans(cfg: &Cfg) -> Cfg {
     let vaps: BTreeSet<_> = indices(cfg, "wireless")
         .into_iter()
         .map(|n| cfg.s(&format!("wireless.{n}.devname")))
         .filter(|d| !d.is_empty())
         .collect();
+    let own = match wanted(cfg) {
+        Wanted::Vlan(id) => id,
+        _ => String::new(),
+    };
     let mut out = Cfg::new();
     for b in indices(cfg, "bridge") {
-        let Some((_, id)) = cfg.s(&format!("bridge.{b}.devname")).rsplit_once('.') else { continue };
+        let name = cfg.s(&format!("bridge.{b}.devname"));
+        let id = match name.rsplit_once('.') {
+            Some((_, id)) => id,
+            None if name == uplink_bridge(cfg) => &own,
+            None => continue,
+        };
         if !valid_vlan_id(id) || id == "1" {
             continue;
         }
@@ -228,18 +240,18 @@ pub(crate) fn is_uow_vlan(name: &str, prefix: &str) -> bool {
 }
 
 #[derive(Default)]
-struct Bridge<'a> {
-    key: &'a str,
-    ports: Vec<String>,
-    used_elsewhere: BTreeSet<String>,
+pub(crate) struct Bridge<'a> {
+    pub(crate) key: &'a str,
+    pub(crate) ports: Vec<String>,
+    pub(crate) used_elsewhere: BTreeSet<String>,
     legacy: BTreeSet<String>,
-    managed: BTreeSet<String>,
-    user_vlans: BTreeSet<&'a str>,
-    other_lan: bool,
+    pub(crate) managed: BTreeSet<String>,
+    pub(crate) user_vlans: BTreeSet<&'a str>,
+    pub(crate) other_lan: bool,
 }
 
 impl<'a> Bridge<'a> {
-    fn read(cur: &'a UCI) -> Self {
+    pub(crate) fn read(cur: &'a UCI) -> Self {
         // Deterministic first matching device, even with other sections
         // named br-lan or a bridge device without a ports option.
         let mut br = Self::default();
@@ -276,7 +288,9 @@ impl<'a> Bridge<'a> {
                 }
                 continue;
             }
-            if section == br.key || ["uowvlan", "uow", "uowbv"].iter().any(|prefix| is_uow_vlan(sec, prefix))
+            if section == br.key
+                || [MGMT_DEVICE, LAN_INTERFACE].contains(&section.as_str())
+                || ["uowvlan", "uow", "uowbv"].iter().any(|prefix| is_uow_vlan(sec, prefix))
             {
                 continue;
             }
@@ -398,10 +412,10 @@ pub(crate) fn plan_vlans(
     f: &Features,
     r: &mut Plan,
     wifi_ids: &[String],
-) -> (Vec<Op>, Vec<String>) {
+) -> (Vec<Op>, Vec<String>, Management) {
     if f.refused_bridge {
         // defer_vlans has already restricted wifi_ids to existing bridges.
-        return (Vec::new(), wifi_ids.to_vec());
+        return (Vec::new(), wifi_ids.to_vec(), Management::stay(cfg, cur));
     }
     let br = Bridge::read(cur);
     // A first-port guess is sufficient for Wi-Fi only. Switch management
@@ -411,6 +425,7 @@ pub(crate) fn plan_vlans(
     let sw_port = if f.uplink_port.is_empty() { f.switch_uplink.as_str() } else { &f.uplink_port };
     let mut sp = switch_port_plan(cfg, sw_port, &f.switch_ports);
     r.notes.append(&mut sp.notes);
+    let mgmt = Management::plan(cfg, cur, f, &br, r);
     let mut ops = Vec::new();
     let mut want = BTreeSet::new();
     let (ports, removed) = br.plan_ports(cur, f, &sp, sw_port, &mut ops);
@@ -420,6 +435,13 @@ pub(crate) fn plan_vlans(
     let user_bridge = !br.user_vlans.is_empty() || br.other_lan;
     let filtering = format!("{}.vlan_filtering", br.key);
     let mut keep = false;
+    // The interface on br-lan or br-lan.1, which carries the untagged network
+    let elsewhere = cur.s("network.lan.device") == MGMT_BRIDGE;
+    let native = if elsewhere { format!("{LAN_INTERFACE}.device") } else { "network.lan.device".into() };
+    let mut lan_device = match cur.s(&native) {
+        "br-lan.1" => "br-lan.1",
+        _ => "br-lan",
+    };
     if user_bridge {
         if !br.user_vlans.is_empty() && needs_filter {
             r.note("switch: br-lan already has non-uow bridge-vlan sections: skipped");
@@ -437,8 +459,10 @@ pub(crate) fn plan_vlans(
             r.note("switch: port settings enable VLAN filtering on br-lan and turn off multicast enhancement on the LAN");
             ops.push(Op::set(&filtering, "1", cur.s(&filtering)));
         }
+        lan_device = "br-lan.1";
         let lan = cur.s("network.lan.device");
-        if cur.s("network.lan") == "interface"
+        if mgmt.vid.is_empty()
+            && cur.s("network.lan") == "interface"
             && (lan == "br-lan" || lan.is_empty() && cur.s("network.lan.ifname").is_empty())
         {
             ops.push(Op::set("network.lan.device", "br-lan.1", lan));
@@ -456,7 +480,8 @@ pub(crate) fn plan_vlans(
             }
         }
         plan_bridge_vlan("1", native, cur, &mut want, &mut ops);
-        let ids: BTreeSet<_> = wifi_ids.iter().chain(sp.bv_members.keys()).collect();
+        let own = Some(&mgmt.vid).filter(|id| !id.is_empty());
+        let ids: BTreeSet<_> = wifi_ids.iter().chain(sp.bv_members.keys()).chain(own).collect();
         for id in ids {
             if id == "1" {
                 continue;
@@ -468,7 +493,7 @@ pub(crate) fn plan_vlans(
                     members.push(m.clone());
                 }
             }
-            if members.len() > 1 || wifi_ids.contains(id) {
+            if members.len() > 1 || wifi_ids.contains(id) || own == Some(id) {
                 plan_bridge_vlan(id, members, cur, &mut want, &mut ops);
             }
         }
@@ -477,7 +502,7 @@ pub(crate) fn plan_vlans(
         keep = true;
         want.extend(br.managed.iter().cloned());
         if uplink_in_br {
-            for id in wifi_ids {
+            for id in wifi_ids.iter().chain(Some(&mgmt.vid).filter(|id| !id.is_empty())) {
                 if id != "1" && !want.contains(&format!("network.uowbv{id}")) {
                     plan_bridge_vlan(id, vec![format!("{sw_port}:t")], cur, &mut want, &mut ops);
                 }
@@ -488,7 +513,11 @@ pub(crate) fn plan_vlans(
         if let Some(old) = cur.get(&filtering) {
             ops.push(Op::del(filtering, old));
         }
-        if cur.s("network.lan") == "interface" && cur.s("network.lan.device") == "br-lan.1" {
+        lan_device = "br-lan";
+        if mgmt.vid.is_empty()
+            && cur.s("network.lan") == "interface"
+            && cur.s("network.lan.device") == "br-lan.1"
+        {
             ops.push(Op::set("network.lan.device", "br-lan", "br-lan.1"));
         }
     } else if needs_filter
@@ -499,6 +528,14 @@ pub(crate) fn plan_vlans(
     {
         r.note(format!("switch: uplink port {sw_port} is not in br-lan: bridge-vlan skipped"));
     }
+    plan_management(cur, &mgmt, &br, f, (!user_bridge).then_some(keep), lan_device, &mut ops);
+    if mgmt.moves {
+        r.note(if mgmt.vid.is_empty() {
+            "Network Override: the AP's address moves to the untagged network".into()
+        } else {
+            format!("Network Override: the AP's address moves to VLAN {}", mgmt.vid)
+        });
+    }
     let mut ready = Vec::new();
     for id in wifi_ids {
         if id == "1" {
@@ -506,6 +543,16 @@ pub(crate) fn plan_vlans(
         }
         let dev = format!("network.uowvlan{id}");
         let iface = format!("network.uow{id}");
+        if *id == mgmt.vid {
+            // One bridge can have the VLAN. The WLANs go on by their interface.
+            ready.push(id.clone());
+            want.insert(iface.clone());
+            if cur.s(&iface) != "interface" {
+                ops.push(Op::add(&iface, "interface"));
+            }
+            options(&mut ops, cur, &iface, &[("device", MGMT_BRIDGE), ("proto", "none")]);
+            continue;
+        }
         let key = format!("{dev}.ports");
         let old = cur.s(&key);
         let current = old.trim_matches('\'');
@@ -583,7 +630,75 @@ pub(crate) fn plan_vlans(
             ops.push(Op::del(key, kind));
         }
     }
-    (ops, ready)
+    (ops, ready, mgmt)
+}
+
+/// The bridge with the AP's address, and the interface that br-lan keeps
+/// without it.
+fn plan_management(
+    cur: &UCI,
+    mgmt: &Management,
+    br: &Bridge<'_>,
+    f: &Features,
+    filtering: Option<bool>,
+    lan_device: &str,
+    ops: &mut Vec<Op>,
+) {
+    let lan = cur.s("network.lan.device");
+    // Without it the AP would still have an IPv6 address on br-lan
+    let (ipv6, mark) = (format!("{}.ipv6", br.key), format!("{}.uow_ipv6", br.key));
+    if mgmt.vid.is_empty() {
+        if lan == MGMT_BRIDGE {
+            ops.push(Op::set("network.lan.device", lan_device, lan));
+        }
+        for section in [MGMT_DEVICE, LAN_INTERFACE] {
+            if let Some(kind) = cur.get(section) {
+                ops.push(Op::del(section, kind));
+            }
+        }
+        if cur.s(&mark) == "1" {
+            for key in [ipv6, mark] {
+                if let Some(old) = cur.get(&key) {
+                    ops.push(Op::del(key, old));
+                }
+            }
+        }
+        return;
+    }
+    let key = format!("{MGMT_DEVICE}.ports");
+    let old = cur.s(&key);
+    let known = if f.uplink_port.is_empty() { &f.switch_uplink } else { &f.uplink_port };
+    let parent = match filtering {
+        Some(true) => Some("br-lan"),
+        Some(false) if !mgmt.port.is_empty() => Some(mgmt.port.as_str()),
+        // br-lan no longer filters
+        Some(false) if old.trim_matches('\'').starts_with("br-lan.") && !known.is_empty() => {
+            Some(known.as_str())
+        }
+        // the user's own settings there, or nothing to change
+        _ => None,
+    };
+    let parent = parent.map(|port| format!("{port}.{}", mgmt.vid));
+    if cur.s(MGMT_DEVICE) != "device" {
+        ops.push(Op::add(MGMT_DEVICE, "device"));
+    }
+    options(ops, cur, MGMT_DEVICE, &[("name", MGMT_BRIDGE), ("type", "bridge")]);
+    if !f.mac.is_empty() {
+        options(ops, cur, MGMT_DEVICE, &[("macaddr", &f.mac)]);
+    }
+    if let Some(parent) = parent.filter(|p| port_list(old) != [p.as_str()]) {
+        ops.push(Op::list(key, vec![parent], old));
+    }
+    if cur.s(LAN_INTERFACE) != "interface" {
+        ops.push(Op::add(LAN_INTERFACE, "interface"));
+    }
+    options(ops, cur, LAN_INTERFACE, &[("device", lan_device), ("proto", "none")]);
+    if lan != MGMT_BRIDGE {
+        ops.push(Op::set("network.lan.device", MGMT_BRIDGE, lan));
+    }
+    if !br.key.is_empty() && cur.s(&ipv6).is_empty() {
+        options(ops, cur, br.key, &[("ipv6", "0"), ("uow_ipv6", "1")]);
+    }
 }
 
 /// Existing tagged WLANs may continue on the same VLAN across an upgrade.

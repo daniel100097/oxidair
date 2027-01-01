@@ -37,6 +37,7 @@ UniFi access point, so you manage its Wi-Fi there together with your other devic
 - Change the password or the channel, block a device, limit its speed, restart the router
 - Guest Wi-Fi with the login page (hotspot), on a VLAN of its own or without one
 - Mesh: a second Oxidair router without a network cable
+- A network of its own (VLAN) for managing the router, called Network Override in UniFi
 
 **Built, and tested in virtual machines or with the program it comes from:** WPA3, private keys per user,
 WPA-Enterprise, fast roaming, band steering, Wi-Fi schedules, the Ethernet sockets of the router, LED, SNMP
@@ -45,7 +46,8 @@ tested.
 
 ## What does not work
 
-- **Management VLAN:** UniFi can show the one you choose, but the router stays in its network.
+- **Management VLAN** (Network Override) together with mesh, or on a router with a switch of the older kind
+  (`swconfig`). The router stays in its network then.
 - **PoE and port isolation** on the Ethernet sockets.
 - **WEP:** such a Wi-Fi stays off.
 - **Debug terminal and support file** in UniFi. Use SSH, and `oxidair -doctor`.

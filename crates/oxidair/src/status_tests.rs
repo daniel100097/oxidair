@@ -367,3 +367,19 @@ fn arguments() {
         assert_eq!(run(args), 2, "{args:?}");
     }
 }
+
+/// What the page says about Network Override follows the router.
+#[test]
+fn a_network_of_its_own() {
+    const NAME: &str = "A separate network for managing the router";
+    let says = |change: &dyn Fn(&mut Ap), state: &str, why: &str| {
+        let mut a = ap(&cfg(&[("Home", "wifi0", PSK)]));
+        change(&mut a);
+        let v = full(&mut a);
+        let f = feature(&v, NAME);
+        assert!(f["state"] == state && f["why"].as_str().unwrap().contains(why), "{f}, want {state}: {why}");
+    };
+    says(&|_| {}, "works", "goes back by itself");
+    says(&|a| a.collect += "=== mgmt\neth0.20\n", "works", "managed in VLAN 20");
+    says(&|a| a.uci += "oxidair.main.mesh_uplink='1'\n", "no", "without a cable");
+}

@@ -38,6 +38,8 @@ mod wired;
 pub(crate) use wired::port_names;
 
 pub mod acs;
+#[cfg(test)]
+mod management_tests;
 pub mod mesh;
 pub mod meshdown;
 pub mod meshparent;

@@ -3,6 +3,7 @@
 use crate::countries::country_alpha2;
 use crate::duplicate::{mesh_vap, prefer_wlan, wlan_ssid};
 use crate::enterprise::{enterprise, enterprise_requested, keep_enterprise, radius_conflict};
+use crate::management::{current, Management};
 use crate::meshdown::{mesh_down_vap, plan_mesh_down};
 use crate::multicast::MulticastWLANs;
 use crate::network::plan_network;
@@ -281,6 +282,15 @@ pub struct Features {
     pub defer_vlans: bool,
     /// Keep the current bridge after a management rollback.
     pub refused_bridge: bool,
+    /// The AP keeps its address in the network where it is now: The VLAN that
+    /// the controller wants for it was rolled back.
+    pub keep_management: bool,
+    /// A wireless uplink may come up on this AP (-mesh-uplink).
+    pub mesh_uplink: bool,
+    /// The cable is in the jack of a switch that only swconfig can set up.
+    pub swconfig: bool,
+    /// The AP's MAC address, for the bridge of its management VLAN.
+    pub mac: String,
 
     pub tdls: bool,
     pub pmksa: bool,
@@ -460,6 +470,8 @@ struct Shared<'a> {
     f: &'a Features,
     /// VAP devname -> network of the tagged WLANs.
     vlan_net: &'a Cfg,
+    /// The network of the others.
+    lan_net: &'static str,
     pairs: &'a BTreeMap<String, OweRole>,
     /// VLANs with a usable uplink.
     vids: &'a [String],
@@ -487,7 +499,8 @@ pub fn plan(cfg: &Cfg, cur: &UCI, f: &Features) -> Plan {
     if f.no_radios {
         if f.allow_wired_only && !has_wireless(cur) {
             r.wired_only = true;
-            r.plan_wired(cfg, cur, f);
+            let stay = Management::stay(cfg, cur);
+            r.plan_wired(cfg, cur, f, &stay);
             sort_ops(&mut r.ops);
         } else {
             r.no_radios = true;
@@ -514,10 +527,15 @@ pub fn plan(cfg: &Cfg, cur: &UCI, f: &Features) -> Plan {
         f
     };
     if f.defer_vlans {
-        requested.retain(|id| cur.s(&format!("network.uowvlan{id}")) == "device");
+        let here = current(cur).map(|(_, id)| id);
+        requested
+            .retain(|id| cur.s(&format!("network.uowvlan{id}")) == "device" || here == Some(id.as_str()));
     }
     let mut vlan_plan = Plan::default();
-    let (vlan_ops, vids) = plan_vlans(cfg, cur, f, &mut vlan_plan, &requested);
+    let (vlan_ops, vids, management) = plan_vlans(cfg, cur, f, &mut vlan_plan, &requested);
+    if let Some(ssid) = guest_without_portal(cfg, &vlan_net).filter(|_| !management.vid.is_empty()) {
+        r.note(format!("{}: guests of the untagged network are cut off while the AP has its address in VLAN {}: The portal needs an address of the AP there. Give this WLAN a VLAN", quote(ssid), management.vid));
+    }
     let pairs = owe_pairs(cfg, f, &vlan_net);
 
     let mut s = Shared {
@@ -525,6 +543,7 @@ pub fn plan(cfg: &Cfg, cur: &UCI, f: &Features) -> Plan {
         cur,
         f,
         vlan_net: &vlan_net,
+        lan_net: management.lan_net(),
         pairs: &pairs,
         vids: &vids,
         enhance: BTreeSet::new(),
@@ -543,7 +562,7 @@ pub fn plan(cfg: &Cfg, cur: &UCI, f: &Features) -> Plan {
         r.secure_wlan(&mut s, wl, &mut multicast);
         noted.push(r.notes.get(from..).unwrap_or_default().to_vec());
     }
-    s.enhance = multicast.plan(cur, f, &vids, &vlan_ops, &mut r);
+    s.enhance = multicast.plan(cur, f, &vids, &vlan_ops, &management, &mut r);
     // Every WLAN that already has a section is known now, so a new one can
     // not take the section of another.
     for (wl, mut notes) in wlans.iter().zip(noted) {
@@ -576,7 +595,7 @@ pub fn plan(cfg: &Cfg, cur: &UCI, f: &Features) -> Plan {
     };
     plan_mesh_down(cfg, cur, f, &mut r, &device, &|ssid, sec| s.wanted.contains_key(&(ssid, sec)));
 
-    r.plan_wired(cfg, cur, f);
+    r.plan_wired(cfg, cur, f, &management);
     // A deferred Enterprise WLAN still needs its current VLAN bridges.
     r.ops.extend(vlan_ops.into_iter().filter(|op| !op.is_del() || !s.keep.contains(&op.key)));
     r.notes.append(&mut vlan_plan.notes);
@@ -585,6 +604,18 @@ pub fn plan(cfg: &Cfg, cur: &UCI, f: &Features) -> Plan {
     r.skipped = tops.into_iter().map(Into::into).collect();
     sort_ops(&mut r.ops);
     r
+}
+
+/// The SSID of an untagged guest WLAN that is on and has the portal.
+fn guest_without_portal<'a>(cfg: &'a Cfg, vlan_net: &Cfg) -> Option<&'a str> {
+    if cfg.s("redirector.status") != "enabled" {
+        return None;
+    }
+    let n = indices(cfg, "wireless").into_iter().find(|n| {
+        let w = planned_wlan(cfg, vlan_net, n);
+        w.guest && w.on && w.network.is_empty()
+    })?;
+    Some(wlan_ssid(cfg, n))
 }
 
 /// What the controller says about the WLAN n.
@@ -619,10 +650,10 @@ impl Plan {
         }
     }
 
-    fn plan_wired(&mut self, cfg: &Cfg, cur: &UCI, f: &Features) {
+    fn plan_wired(&mut self, cfg: &Cfg, cur: &UCI, f: &Features, m: &Management) {
         let ops = plan_system(cfg, cur, self);
         self.ops.extend(ops);
-        let ops = plan_network(cfg, cur, &f.ap_addr, self);
+        let ops = plan_network(cfg, cur, &f.ap_addr, m, self);
         self.ops.extend(ops);
     }
 
@@ -911,7 +942,7 @@ impl Plan {
         let mut want = Opts::from([
             ("device", sec),
             ("mode", "ap"),
-            ("network", "lan"),
+            ("network", s.lan_net),
             ("ssid", ssid),
             ("disabled", bool_str(!on)),
             ("hidden", bool_str(wopt("hide_ssid") == "true" || aopt("hide_ssid") == "true")),

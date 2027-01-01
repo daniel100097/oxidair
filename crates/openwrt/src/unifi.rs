@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+use crate::collect::mgmt_vlan;
 use crate::{anomalies_bar_chart, sat_freq, Port, Radio, RadioCaps, Snapshot, Station, StationSink, VapTx};
 use base::{net::parse_mac, Dur, StrMap, Time};
 use serde_json::json;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use translate::MGMT_BRIDGE;
 
 /// Only ever update JSON objects. In particular a malformed or absent
 /// optional table cannot turn assignment into a panic.
@@ -219,6 +221,12 @@ impl Snapshot {
         self.ports
             .iter()
             .find(|p| !self.uplink_name.is_empty() && p.name == self.uplink_name)
+            .or_else(|| {
+                // The gateway is in the AP's own VLAN then, and not in the FDB
+                // of br-lan. On a br-lan that filters VLANs it is.
+                let (port, _) = self.mgmt_port.rsplit_once('.')?;
+                self.ports.iter().find(|p| p.name == port)
+            })
             .or_else(|| self.gateway_port())
     }
     fn uplink_port(&self) -> Option<&Port> {
@@ -475,7 +483,15 @@ impl Snapshot {
         let mut vaps = Vec::new();
         let mut total = ClientTotal::default();
         let mut next_ath = 0usize;
-        let report = Report { time: self.time, arp: &self.arp, arp_on: &self.arp_on, prev, info, stations };
+        let report = Report {
+            time: self.time,
+            arp: &self.arp,
+            arp_on: &self.arp_on,
+            mgmt_vlan: mgmt_vlan(&self.mgmt_port),
+            prev,
+            info,
+            stations,
+        };
         for (i, r) in self.radios.iter_mut().enumerate() {
             let name = format!("wifi{i}");
             let (mut row, mut ath, mut rs, avail) =
@@ -632,6 +648,8 @@ struct Report<'a> {
     time: Time,
     arp: &'a BTreeMap<String, String>,
     arp_on: &'a BTreeMap<(String, String), String>,
+    /// 0 = the AP is on br-lan
+    mgmt_vlan: i64,
     prev: Option<&'a Snapshot>,
     info: &'a CfgInfo,
     stations: &'a StationSink,
@@ -641,7 +659,11 @@ impl Report<'_> {
     /// The address of a client on the bridge that it is on now. An entry on
     /// another one of our bridges is from the network that it has left.
     fn address(&self, mac: &str, vid: i64) -> String {
-        let bridge = if vid == 0 { "br-lan".into() } else { format!("br-uow{vid}") };
+        let bridge = match vid {
+            0 => "br-lan".into(),
+            v if v == self.mgmt_vlan => MGMT_BRIDGE.into(),
+            v => format!("br-uow{v}"),
+        };
         match self.arp_on.get(&(mac.to_lowercase(), bridge)) {
             Some(ip) => ip.clone(),
             None if self.arp_on.keys().any(|(m, _)| m.eq_ignore_ascii_case(mac)) => String::new(),

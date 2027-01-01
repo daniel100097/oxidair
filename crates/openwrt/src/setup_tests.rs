@@ -33,6 +33,7 @@ fn parse() {
         gateway: "192.0.2.1".into(),
         failed_radios: vec!["radio0".into(), "radio2".into()],
         nets: net(),
+        mgmt_port: String::new(),
         mesh_mac: String::new(),
     };
     assert_eq!(got, want);

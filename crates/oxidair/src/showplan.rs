@@ -133,7 +133,7 @@ fn planning_daemon(ap: &Arc<Client>, dir: &Path) -> Result<Daemon> {
     })?;
     let su = ap.setup().map_err(|e| ap_error(&e))?;
     let mut snap = ap.collect().map_err(|e| ap_error(&e))?;
-    let opts = Options { force_11k: cfg.force_11k, ..Default::default() };
+    let opts = Options { force_11k: cfg.force_11k, mesh_uplink: cfg.mesh_up, ..Default::default() };
     let x = Session::new(State::default(), inform::Device::default(), dir.into());
     let mut core = Core::new(opts, false, x, dir);
     core.ap_host.clone_from(&snap.ip);

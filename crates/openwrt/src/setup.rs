@@ -27,7 +27,8 @@ for f in /lib/apk/packages/wpad*.list /lib/apk/packages/hostapd*.list /usr/lib/o
 done
 { df -k /overlay 2>/dev/null || df -k /; } | awk '/%/ { f = $(NF-2) } END { print "free", f+0 }'
 ip -4 route show default 2>/dev/null | awk '$1=="default" { for (i=2; i<NF; i++) { if ($i=="via") gw=$(i+1); if ($i=="dev") dev=$(i+1) } print "route", dev, gw; exit }'
-{ ip -4 addr show br-lan.1 2>/dev/null; ip -4 addr show br-lan 2>/dev/null; } | sed -n 's/.*inet \([0-9./]*\).*/net \1/p'
+for i in /sys/class/net/br-oxmgmt/brif/*.[0-9]*; do [ -e "$i" ] && [ ! -e "/sys/class/net/${i##*/}/phy80211" ] && echo "mgmt ${i##*/}"; done
+{ [ -d /sys/class/net/br-oxmgmt/bridge ] && ip -4 addr show br-oxmgmt || { ip -4 addr show br-lan.1 2>/dev/null; ip -4 addr show br-lan 2>/dev/null; }; } | sed -n 's/.*inet \([0-9./]*\).*/net \1/p'
 for i in $(ubus call network.wireless status 2>/dev/null | jsonfilter -e "@.*.interfaces[@.section='unifi_mesh'].ifname" 2>/dev/null); do
   for b in /sys/class/net/br-lan /sys/class/net/br-uow[0-9]*; do
     [ -e "$b/address" ] && grep -qsxf $b/address /sys/class/net/$i/address && { echo "meshmac ${b##*/}"; break; }
@@ -73,8 +74,10 @@ pub struct Setup {
     pub gateway: String,
     /// wifi-devices that netifd has given up setting up
     pub failed_radios: Vec<String>,
-    /// IPv4 addresses of br-lan.1 and br-lan
+    /// IPv4 addresses of br-lan.1 and br-lan, or of the AP's own VLAN
     pub nets: Vec<(Ipv4Addr, u8)>,
+    /// the port of the AP's own VLAN, as eth0.20, "" = it is on br-lan
+    pub mgmt_port: String,
     /// a bridge with the MAC address of the wireless uplink, "" = none
     pub mesh_mac: String,
 }
@@ -99,6 +102,7 @@ fn parse_setup(out: &str) -> Setup {
             ("have", "apk") => s.apk = true,
             ("have", "veth") => s.veth = true,
             ("free", kb) => s.free_kb = base::text::atoi(kb),
+            ("mgmt", port) => s.mgmt_port = port.into(),
             ("meshmac", bridge) => s.mesh_mac = bridge.into(),
             ("wpad", package) => {
                 s.wpad = package.into();
@@ -138,6 +142,15 @@ pub(crate) fn failed_radios(status: &str) -> Vec<String> {
 }
 
 impl Setup {
+    /// The bridge with the AP's own address.
+    pub fn own_bridge(&self) -> &'static str {
+        if self.mgmt_port.is_empty() {
+            "br-lan"
+        } else {
+            translate::MGMT_BRIDGE
+        }
+    }
+
     /// Whether guests on the shared LAN can be let in, as far as this can be
     /// read without asking the gateway: The IPv4 default route goes through
     /// br-lan or br-lan.1, and br-lan has an address in the gateway's subnet.
@@ -147,11 +160,9 @@ impl Setup {
         if self.route_dev.is_empty() {
             return Err("There is no IPv4 default route".into());
         }
-        if self.route_dev != "br-lan" && self.route_dev != "br-lan.1" {
-            return Err(format!(
-                "The IPv4 default route goes through {}, not through br-lan",
-                self.route_dev
-            ));
+        let own = self.own_bridge();
+        if self.route_dev != own && self.route_dev != "br-lan.1" {
+            return Err(format!("The IPv4 default route goes through {}, not through {own}", self.route_dev));
         }
         let Ok(gw) = self.gateway.parse::<IpAddr>() else {
             return Err("The IPv4 default route has no gateway address".into());
@@ -166,7 +177,7 @@ impl Setup {
         if self.nets.iter().any(near) {
             return Ok(());
         }
-        Err(format!("br-lan has no IPv4 address in the subnet of the gateway {}", self.gateway))
+        Err(format!("{own} has no IPv4 address in the subnet of the gateway {}", self.gateway))
     }
 }
 

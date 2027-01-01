@@ -1128,7 +1128,7 @@ impl GuestRuntime {
         }
         if !ifs.is_empty() && !waiting {
             log!(
-                "GUEST: restrictions on {} (blocked {}; guest DNS on br-lan -> forwarder on the AP)",
+                "GUEST: restrictions on {} (blocked {}; guest DNS in the network of the AP -> forwarder on the AP)",
                 list(&ifs),
                 list(&g.restricted)
             );

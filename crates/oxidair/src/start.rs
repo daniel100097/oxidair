@@ -471,7 +471,7 @@ fn start_discovery(c: &Core, local: bool, snap: Option<&Snapshot>) -> Option<Arc
         log!("{e}: discovery off");
         return None;
     }
-    let lan = lan_addr("br-lan", &s.ip, &s.netmask);
+    let lan = lan_addr(s.own_bridge(), &s.ip, &s.netmask);
     Some(Arc::new(Discoverer::new(&o.discovery_from, lan, c.x.s.adopted)))
 }
 

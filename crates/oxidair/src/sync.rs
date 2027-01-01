@@ -14,7 +14,8 @@ use crate::rollback::{ApplyState, Pending, ROLLBACK_DELAY};
 use base::{clock, ignore, log, Dur, Error, Result};
 use device::RollbackReason;
 use openwrt::{live_acl, ApplyError, Client, Health, HealthState, LiveLists};
-use translate::{parse_cfg, parse_uci, Features, Plan};
+use std::net::IpAddr;
+use translate::{parse_cfg, parse_uci, Features, Op, Plan, MGMT_BRIDGE, MGMT_DEVICE};
 
 /// How a sync goes on after the plan.
 #[derive(Default)]
@@ -390,13 +391,13 @@ impl Daemon {
             // The radios say nothing about the wired side: a change to the
             // address (static to DHCP on a network without a DHCP server) can
             // leave the AP with healthy radios and no way to the controller.
-            let mut err = self.reachable();
+            let mut err = self.reachable(ap, r);
             for _ in 0..3 {
                 if err.is_ok() {
                     break;
                 }
                 self.follow(wired, Dur::secs(10)); // DHCP may still be asking
-                err = self.reachable();
+                err = self.reachable(ap, r);
             }
             err.map_err(|e| Sick {
                 why: format!("the controller cannot be reached any more: {e}"),
@@ -420,8 +421,12 @@ impl Daemon {
 
     /// Use the inform POST's routing and system trust roots, without posting
     /// another inform while an apply is waiting for confirmation.
-    fn reachable(&self) -> Result<()> {
-        crate::reach::reachable(&self.core.x.s.inform_url)
+    ///
+    /// With the AP's own address on the move only the way over its new network
+    /// counts. Another interface of the AP could lead to the controller too.
+    fn reachable(&self, ap: &Client, r: &Plan) -> Result<()> {
+        let from = crate::reach::reachable(&self.core.x.s.inform_url)?;
+        from_own_address(ap, &r.ops, from)
     }
 
     /// Brings hostapd's MAC lists in line with what UCI holds for the WLAN
@@ -471,6 +476,7 @@ impl Daemon {
             auto_channel: self.acs.picks.clone(),
             ap_addr: self.core.ap_host.clone(),
             uplink_port: uplink.port.clone(),
+            mesh_uplink: self.core.opts.mesh_uplink,
             force11k: self.core.opts.force_11k,
             mesh_down: self.core.mesh_element.clone(),
             switch_uplink: uplink.detected.clone(),
@@ -480,6 +486,24 @@ impl Daemon {
         let guests = guard.then_some(&mut self.guests);
         Ok(network_plan(guests, &cfg_path, &parse_cfg(&cfg), &parse_uci(&text(out)), &f))
     }
+}
+
+/// The controller has answered to `from`.
+fn from_own_address(ap: &Client, ops: &[Op], from: IpAddr) -> Result<()> {
+    let Some(bridge) = own_bridge_after(ops) else { return Ok(()) };
+    let out = ap.run(&format!("ip addr show dev {bridge}; ip addr show dev {bridge}.1 2>/dev/null; true"))?;
+    if crate::reach::has_address(&text(out), from) {
+        return Ok(());
+    }
+    Err(base::err!("it answers to {from}, which is not the AP's address on {bridge}"))
+}
+
+/// The bridge that the AP's own address moves to, None when it stays.
+fn own_bridge_after(ops: &[Op]) -> Option<&'static str> {
+    if ops.iter().any(|op| op.key == "network.lan.device" && op.old == MGMT_BRIDGE) {
+        return Some("br-lan");
+    }
+    ops.iter().any(|op| op.key.starts_with(MGMT_DEVICE)).then_some(MGMT_BRIDGE)
 }
 
 fn log_plan(r: &Plan, held: bool, apply: bool) {

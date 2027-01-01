@@ -44,7 +44,6 @@ macro_rules! guest_vlan_pref {
         "990"
     };
 }
-#[cfg(test)]
 pub(crate) const GUEST_VLAN_PREF: &str = guest_vlan_pref!();
 const GUEST_VLAN_TABLES: std::ops::Range<u32> = 990..1022;
 
@@ -258,6 +257,7 @@ pub(crate) const GUEST_VLAN_STATUS: &str = concat!(
     r#"for l in /sys/class/net/br-uow[0-9]*; do
   [ -d "$l/bridge" ] && [ $(($(cat "$l/flags") & 1)) = 1 ] && echo "link ${l##*/} $(cat "$l/ifindex") $(cat "$l/address")"
 done
+for i in /sys/class/net/br-oxmgmt/brif/*.[0-9]*; do [ -e "$i" ] && [ ! -e "/sys/class/net/${i##*/}/phy80211" ] && echo "mgmt ${i##*.}"; done
 D="#,
     guest_vlan_dir!(),
     r#"
@@ -294,6 +294,9 @@ pub(crate) struct GuestVLANRule {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct GuestVLANFacts {
+    /// The VLAN with the AP's own address, "" = none. Its guests are served like
+    /// those on br-lan otherwise.
+    pub own: String,
     /// bridge -> ifindex and MAC
     pub links: BTreeMap<String, String>,
     /// bridge -> the same when its DHCP client started
@@ -376,6 +379,7 @@ pub(crate) fn parse_guest_vlans(out: &str) -> GuestVLANFacts {
             }
             ("host", _) => f.hosts.push(name_),
             ("marker", _) => f.marker = name_,
+            ("mgmt", _) if vlan_id_ok(name) => f.own = name_,
             ("gate", _) if vlan => f.gate.extend([(name_, rest)]),
             ("fw4rule", _) if name.bytes().all(|b| b.is_ascii_digit()) => f.fw4_handle = name_,
             _ => {}
@@ -620,6 +624,20 @@ pub(crate) fn guest_gate_elements(gate: &BTreeMap<String, String>) -> String {
     out
 }
 
+/// With Network Override the AP has its address in a VLAN, and the kernel would
+/// take packets for it on br-lan too, around the router between the two. These
+/// rules hold for br-lan whatever it is: As soon as the AP has an address there,
+/// that one passes. So they need not be removed on the way back, when nobody may
+/// be there to do it.
+pub(crate) const LAN_RULES: &str = r#"table inet unifi_lan
+delete table inet unifi_lan
+table inet unifi_lan {
+	chain input { type filter hook input priority -10; policy accept;
+		iifname { "br-lan", "br-lan.1" } fib daddr . iif type != { local, broadcast, multicast } drop
+	}
+}
+"#;
+
 impl Client {
     /// Installs the initial rules before a VLAN is created or when the table is
     /// gone. Without a bridge the wildcard is idle until reboot.
@@ -632,7 +650,7 @@ impl Client {
 "#
         };
         self.run(&format!(
-            "{check}nft list table bridge unifi_vlan >/dev/null 2>&1 || nft -f - <<'NFT'\n{}NFT\n",
+            "if [ -d /sys/class/net/br-oxmgmt/bridge ] && ! nft list table inet unifi_lan >/dev/null 2>&1; then\nnft -f - <<'NFT' || logger -t oxidair 'VLAN: the rules for the untagged network did not load'\n{LAN_RULES}NFT\nfi\n{check}nft list table bridge unifi_vlan >/dev/null 2>&1 || nft -f - <<'NFT'\n{}NFT\n",
             vlan_local_rules(&[])
         ))?;
         Ok(())
@@ -659,8 +677,10 @@ impl Client {
                 Err(e) => return (state, Err(e.into())),
             };
             let f = parse_guest_vlans(&String::from_utf8_lossy(&out));
+            let mut vids = vids.to_vec();
+            vids.retain(|id| *id != f.own);
             let script;
-            (state, script) = plan_guest_vlans(vids, &hosts, &f);
+            (state, script) = plan_guest_vlans(&vids, &hosts, &f);
             if script.is_empty() {
                 if !vids.is_empty() && !f.gates {
                     return (state, Err(Error::mark(ERR_GUEST_RULES)));

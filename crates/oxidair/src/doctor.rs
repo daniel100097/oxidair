@@ -748,6 +748,18 @@ impl Doctor<'_> {
                 ),
                 "/etc/init.d/oxidair restart",
             ),
+            _ if snap.ip.is_empty() && !snap.mgmt_port.is_empty() => self.warn(
+                "management network",
+                &format!("No IPv4 address on {}, the network that UniFi chose for the AP", snap.mgmt_port),
+                "Check that this VLAN is on the cable and has a DHCP server, or choose another Network Override in UniFi",
+            ),
+            _ if !snap.mgmt_port.is_empty() => self.ok(
+                "management network",
+                &format!(
+                    "MAC address {}, IPv4 address {} on {} (Network Override in UniFi). br-lan has no address",
+                    snap.mac, snap.ip, snap.mgmt_port
+                ),
+            ),
             _ if snap.ip.is_empty() => self.warn(
                 "br-lan",
                 &format!("MAC address {}, no IPv4 address", snap.mac),

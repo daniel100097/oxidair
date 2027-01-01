@@ -46,8 +46,8 @@ runs on [real hardware](../README.md#tested-devices), where the basics were test
 | Locate, LED on/off, Restart | <img src="images/yes.svg" alt="✓" width="16" height="16"> Works. Locate beeps on APs with a speaker |
 | LED colour and brightness | <img src="images/yes.svg" alt="✓" width="16" height="16"> Works on APs with LEDs that can show it (tested on an RGB LED ring). The UniFi only offers it when the AP claims the ability: Set `hw_caps` (the AC Pro itself has none). With `led_idle 'rainbow'` the colour shows only until the rainbow takes over |
 | Disable device | <img src="images/yes.svg" alt="✓" width="16" height="16"> Works |
-| IP settings (DHCP / static) | <img src="images/yes.svg" alt="✓" width="16" height="16"> Works. A static address other than the current one is refused |
-| Management VLAN (Network Override) | <img src="images/no.svg" alt="✕" width="16" height="16"> UniFi can show the selected VLAN even though the AP still uses the original network for management |
+| IP settings (DHCP / static) | <img src="images/yes.svg" alt="✓" width="16" height="16"> Works. A static address other than the current one is refused, unless the AP moves to another VLAN with it |
+| Management VLAN (Network Override) | <img src="images/partial.svg" alt="△" width="16" height="16"> The AP [gets its address in the chosen VLAN](internals.md#management-vlan-network-override), by DHCP or fixed, and returns by itself when the controller does not answer to it there. Left off with mesh switched on, on `swconfig` switches, and when `br-lan` has VLAN settings of your own. No portal for guests on the untagged network meanwhile. Tested in the emulator only |
 | Device SSH authentication | <img src="images/yes.svg" alt="✓" width="16" height="16"> Works (extra login, root untouched) |
 | NTP server, timezone | <img src="images/yes.svg" alt="✓" width="16" height="16"> Works. The AP's clock is also compared with the controller's and repaired when it is off |
 | Remote syslog, including UniFi's encrypted syslog | <img src="images/yes.svg" alt="✓" width="16" height="16"> Works |

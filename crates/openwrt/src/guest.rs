@@ -174,6 +174,8 @@ fn portal_destinations(g: &Guest, hosts: &[IpAddr]) -> Result<Vec<(Ipv4Addr, u16
 /// The parts of the ruleset that its marker covers.
 #[derive(Default)]
 struct Parts {
+    /// with the AP's own address
+    bridge: &'static str,
     dns: String,
     redirect: String,
     arp: String,
@@ -207,7 +209,17 @@ impl Parts {
         }
         let (ifs, restricted, pre) = (nft_elements(ifs), nft_elements(restricted), nft_elements(pre));
         let (dns, uplink) = (nft_elements(&self.dns), nft_elements(uplink));
-        let Parts { redirect, arp, portal_allow, web_allow, portal_tail, gateway_drop, vlan_dhcp, .. } = self;
+        let Parts {
+            bridge,
+            redirect,
+            arp,
+            portal_allow,
+            web_allow,
+            portal_tail,
+            gateway_drop,
+            vlan_dhcp,
+            ..
+        } = self;
         format!(
             r#"table bridge unifi_guest
 delete table bridge unifi_guest
@@ -235,7 +247,7 @@ table bridge unifi_guest {{
 		ether type != ip drop
 		meta mark & 0xc0000000 == 0x40000000 accept
 		meta mark & 0x30000000 == 0x10000000 accept
-		meta ibrname "br-lan" tcp dport 8882 accept
+		meta ibrname "{bridge}" tcp dport 8882 accept
 		udp sport 68 udp dport 67 accept
 		ip daddr @dns meta l4proto {{ tcp, udp }} th dport 53 accept
 {portal_allow}		meta mark set 0x20000000 jump guest_in
@@ -281,8 +293,12 @@ pub(crate) fn guest_ruleset(
     let (restricted, pre) = (nets(&g.restricted)?, nets(&g.pre_allow)?);
     // The servers are single addresses, each listed once (parse_guest_lan).
     // Their order stays: It is part of the marker (retain_leases).
-    let mut p =
-        Parts { dns: dns.iter().map(Ipv4Addr::to_string).collect::<Vec<_>>().join(", "), ..Parts::default() };
+    let bridge = lan.own_bridge();
+    let mut p = Parts {
+        bridge,
+        dns: dns.iter().map(Ipv4Addr::to_string).collect::<Vec<_>>().join(", "),
+        ..Parts::default()
+    };
     // guest DNS -> the AP's own forwarder (UniFi GUEST_DNS/REDIRECT_DNS): hand
     // the frame to the AP's IP stack, marked; ip nat redirects it to :5300.
     // On a VLAN bridge guests ask their own network's server, see below.
@@ -292,7 +308,7 @@ pub(crate) fn guest_ruleset(
         if !mac_ok(&br_mac) {
             bail!("bad bridge MAC {}", quote(&br_mac));
         }
-        _ = writeln!(redirect, "\t\tiifname @guest_ifs meta ibrname \"br-lan\" meta l4proto {{ tcp, udp }} th dport 53 meta mark set 0x40000000 meta pkttype set host ether daddr set {br_mac}");
+        _ = writeln!(redirect, "\t\tiifname @guest_ifs meta ibrname \"{bridge}\" meta l4proto {{ tcp, udp }} th dport 53 meta mark set 0x40000000 meta pkttype set host ether daddr set {br_mac}");
     }
     // captive portal: the portal ports on the console pass; authorized stations
     // pass; everyone else's web traffic was redirected in prerouting, and
@@ -335,8 +351,8 @@ pub(crate) fn guest_ruleset(
         // after a portal login the controller sends the browser to
         // <some host>:8882/redirect?ec=...: the AP takes it, whatever the host
         if !br_mac.is_empty() {
-            _ = writeln!(redirect, "\t\tiifname @guest_ifs meta ibrname \"br-lan\" iifname . ether saddr . ip saddr != @authorized {skip_http}tcp dport 80 meta mark set 0x10000000 meta pkttype set host ether daddr set {br_mac}");
-            _ = writeln!(redirect, "\t\tiifname @guest_ifs meta ibrname \"br-lan\" ether type ip tcp dport 8882 meta mark set {PORTAL_MARK:#x} meta pkttype set host ether daddr set {br_mac}");
+            _ = writeln!(redirect, "\t\tiifname @guest_ifs meta ibrname \"{bridge}\" iifname . ether saddr . ip saddr != @authorized {skip_http}tcp dport 80 meta mark set 0x10000000 meta pkttype set host ether daddr set {br_mac}");
+            _ = writeln!(redirect, "\t\tiifname @guest_ifs meta ibrname \"{bridge}\" ether type ip tcp dport 8882 meta mark set {PORTAL_MARK:#x} meta pkttype set host ether daddr set {br_mac}");
         }
     }
     if lan.gated {
@@ -359,7 +375,7 @@ pub(crate) fn guest_ruleset(
         p.redirect = format!("\tchain prerouting_hook {{ type filter hook prerouting priority -300; policy accept;\n{redirect}\t}}\n");
     }
     p.arp = lan.arp_rules(&servers);
-    p.gateway_drop = gateway_drop(&lan.gateway_mac);
+    p.gateway_drop = gateway_drop(bridge, &lan.gateway_mac);
     let mut uplink = String::new();
     if !lan.uplink.is_empty() {
         uplink = quoted(std::slice::from_ref(&lan.uplink))?;
@@ -400,6 +416,9 @@ fi
 pub(crate) const GUEST_DNS_STOP: &str = r"[ -f /var/run/unifi-guest-dns.pid ] && kill $(cat /var/run/unifi-guest-dns.pid) 2>/dev/null; rm -f /var/run/unifi-guest-dns.pid
 nft list table ip unifi_guest_nat >/dev/null 2>&1 && nft delete table ip unifi_guest_nat; true";
 
+/// The gateway is not known.
+pub(crate) const NO_GATEWAY: (&str, &str) = ("", "");
+
 /// What `guest_table` finds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GuestTable {
@@ -427,13 +446,13 @@ impl Client {
         // MAC and address (for the DNS redirect)
         let (mut lan, dns) = match self.read_guest_lan(ifnames) {
             Ok(r) => r,
-            Err(e) => return (false, Err(self.close_after(ifnames, "", &e))),
+            Err(e) => return (false, Err(self.close_after(ifnames, NO_GATEWAY, &e))),
         };
         // forwarder: DNS only (no dhcp-range = no DHCP), on the AP's address,
         // side port, upstream = the LAN's DNS
         let vlans = g.portal && !g.vlans.is_empty();
         let portal = if g.portal { portal_start(&g.portal_url) } else { PORTAL_STOP.into() };
-        let nat = format!("nft -f - <<'NAT'\n{}\nNAT\n{portal}", guest_nat(vlans));
+        let nat = format!("nft -f - <<'NAT'\n{}\nNAT\n{portal}", guest_nat(vlans, lan.own_bridge()));
         let mut fwd = String::new();
         if let Some(ip) = lan.ip.filter(|_| !lan.mac.is_empty()) {
             fwd = guest_dns_start(ip) + &nat;
@@ -447,7 +466,7 @@ impl Client {
             .and_then(|rs| self.load_guest_rules(&format!("set -e\n{fwd}"), &rs).map(|()| rs));
         match loaded {
             Ok(rs) => (rs.contains("\ndelete table bridge unifi_guest\n"), lan.pending()),
-            Err(e) => (false, Err(self.close_after(ifnames, &lan.gateway_mac, &e))),
+            Err(e) => (false, Err(self.close_after(ifnames, (lan.own_bridge(), &lan.gateway_mac), &e))),
         }
     }
 
@@ -486,10 +505,10 @@ nft list set bridge unifi_guest guest_ifs | grep -o '"[^"]*"' | tr -d '"'; true"
 
     /// Cuts the guests off because `e` kept their settings from being applied.
     /// The guest WLAN is on the air all the same: Without rules its clients
-    /// would be ordinary clients of the LAN. `gateway_mac` is empty when it is
-    /// not known.
-    fn close_after(&self, ifnames: &[String], gateway_mac: &str, e: &Error) -> Error {
-        match self.close_guest_with(ifnames, gateway_mac) {
+    /// would be ordinary clients of the LAN. `gateway` is its bridge and
+    /// MAC address.
+    fn close_after(&self, ifnames: &[String], gateway: (&str, &str), e: &Error) -> Error {
+        match self.close_guest_with(ifnames, gateway) {
             Err(closing) => err!("{e}; {ERR_GUEST_OPEN}: {closing}").with_kind(Kind::Mark(ERR_GUEST_OPEN)),
             Ok(()) => err!("{e}: guests are cut off until the guest settings can be applied"),
         }
@@ -497,11 +516,11 @@ nft list set bridge unifi_guest guest_ifs | grep -o '"[^"]*"' | tr -d '"'; true"
 
     /// Cuts the guest interfaces off (guest_closed).
     pub fn close_guest(&self, ifnames: &[String]) -> Result<()> {
-        self.close_guest_with(ifnames, "")
+        self.close_guest_with(ifnames, NO_GATEWAY)
     }
 
-    fn close_guest_with(&self, ifnames: &[String], gateway_mac: &str) -> Result<()> {
-        self.load_guest_rules("set -e\n", &guest_closed(ifnames, gateway_mac)?)
+    fn close_guest_with(&self, ifnames: &[String], gateway: (&str, &str)) -> Result<()> {
+        self.load_guest_rules("set -e\n", &guest_closed(ifnames, gateway)?)
     }
 
     /// Writes the rules of GUEST_BOOT_FILE for the next start of the AP, or
@@ -513,7 +532,7 @@ nft list set bridge unifi_guest guest_ifs | grep -o '"[^"]*"' | tr -d '"'; true"
             self.run(&format!("rm -f {GUEST_BOOT_FILE}"))?;
             return Ok(());
         }
-        let mut rs = guest_closed(ifnames, "")? + GUEST_PORT_RULES;
+        let mut rs = guest_closed(ifnames, NO_GATEWAY)? + GUEST_PORT_RULES;
         if g.portal && !g.vlans.is_empty() {
             if let Some(id) = g.vlans.iter().find(|id| !vlan_id_ok(id)) {
                 bail!("bad VLAN {}", quote(id));
@@ -581,13 +600,13 @@ pub(crate) const GUEST_BOOT_FILE: &str = "/etc/oxidair/guest-boot.nft";
 /// The ruleset for guest interfaces whose settings could not be applied:
 /// Nothing of theirs is forwarded or reaches the AP. The sets the rest of the
 /// daemon adds to are kept, empty.
-pub(crate) fn guest_closed(ifnames: &[String], gateway_mac: &str) -> Result<String> {
-    let table = guest_closed_table(ifnames, gateway_mac)?;
+pub(crate) fn guest_closed(ifnames: &[String], gateway: (&str, &str)) -> Result<String> {
+    let table = guest_closed_table(ifnames, gateway)?;
     Ok(format!("table bridge unifi_guest\ndelete table bridge unifi_guest\n{table}"))
 }
 
-pub(crate) fn guest_closed_table(ifnames: &[String], gateway_mac: &str) -> Result<String> {
-    let (ifs, drop) = (quoted(ifnames)?, gateway_drop(gateway_mac));
+pub(crate) fn guest_closed_table(ifnames: &[String], gateway: (&str, &str)) -> Result<String> {
+    let (ifs, drop) = (quoted(ifnames)?, gateway_drop(gateway.0, gateway.1));
     Ok(format!(
         r"table bridge unifi_guest {{
 	set guest_ifs {{ type ifname; elements = {{ {ifs} }}; }}
@@ -609,7 +628,7 @@ pub(crate) fn guest_closed_table(ifnames: &[String], gateway_mac: &str) -> Resul
 
 /// Sends the marked packets to the AP's services. `vlans`: Guests on a VLAN have
 /// a redirector of their own, in the daemon (PORTAL_VLAN_PORT).
-pub(crate) fn guest_nat(vlans: bool) -> String {
+pub(crate) fn guest_nat(vlans: bool, bridge: &str) -> String {
     let mut vlan = String::new();
     if vlans {
         vlan = format!("\t\tiifname \"br-uow*\" meta mark & 0x30000000 == 0x10000000 tcp dport 80 redirect to :{PORTAL_VLAN_PORT}\n");
@@ -619,7 +638,7 @@ pub(crate) fn guest_nat(vlans: bool) -> String {
 delete table ip unifi_guest_nat
 table ip unifi_guest_nat {{
 	chain forward {{ type filter hook forward priority -10; policy accept;
-		iifname {{ "br-lan", "br-lan.1" }} meta mark {{ {REDIRECT_MARK:#x}, {PORTAL_MARK:#x}, 0x40000000 }} drop
+		iifname {{ "{bridge}", "{bridge}.1" }} meta mark {{ {REDIRECT_MARK:#x}, {PORTAL_MARK:#x}, 0x40000000 }} drop
 	}}
 	chain prerouting {{ type nat hook prerouting priority dstnat; policy accept;
 		meta mark & 0xc0000000 == 0x40000000 meta l4proto {{ tcp, udp }} th dport 53 redirect to :{GUEST_DNS_PORT}

@@ -25,7 +25,7 @@ fn golden_plan_vlans() {
         let ids = from_value::<Option<Vec<String>>>(v["wifi_ids"].clone()).unwrap().unwrap_or_default();
         let cfg = from_value::<Option<Cfg>>(v["cfg"].clone()).unwrap().unwrap_or_default();
         let cur = from_value::<Option<UCI>>(v["cur"].clone()).unwrap().unwrap_or_default();
-        let (ops, ready) = plan_vlans(&cfg, &cur, &features, &mut r, &ids);
+        let (ops, ready, _) = plan_vlans(&cfg, &cur, &features, &mut r, &ids);
         let ops: Vec<Value> = ops
             .iter()
             .map(|op| {

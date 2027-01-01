@@ -21,6 +21,10 @@ reachable, and what it never does. The rules against attackers are in the
   After a power cut the AP tries to restore an unfinished change before
   networking starts. If repeated attempts fail, `oxidair -doctor` reports
   where the files are saved. They can contain passwords. Keep them private.
+- **Another network for the AP** (Network Override): The controller has to answer
+  to the AP's new address, or the AP goes back to its old network, also after a
+  power cut. The same choice is not tried again until it changes in UniFi. The other
+  settings are applied ([details](internals.md#management-vlan-network-override)).
 - **MAC lists without a Wi-Fi restart**: A plan that changes only MAC filters
   (Lock to AP, MAC filter) is applied in the running hostapd. Only the
   clients it denies are disconnected.
@@ -43,7 +47,8 @@ reachable, and what it never does. The rules against attackers are in the
 - The AP never starts serving DHCP, DNS or router advertisements on its LAN:
   Guest DNS runs on a separate port for guest clients only, VLAN interfaces
   have no address. Only with the guest portal on a VLAN the AP takes one there,
-  and serves nothing but the portal to its own guests.
+  and serves nothing but the portal to its own guests. In the VLAN that UniFi
+  chooses for the AP itself it has the services that it had in the LAN.
 - Secrets (WLAN passphrases, the device key, password hashes) go to UCI over
   stdin, never on a command line or in the log. State files are mode 600.
 - Only accounts the daemon created itself are touched for Device SSH

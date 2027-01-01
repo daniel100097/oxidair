@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::net::Ipv4Addr;
+use translate::MGMT_BRIDGE;
 
 /// The rules are loaded, but guests on the shared LAN stay cut off because its
 /// gateway is not known yet. Call set_guest again later.
@@ -32,12 +33,14 @@ pub(crate) const GUEST_LEASE_CAP: &str = "4d";
 /// not bring one the neighbour entry is flushed: The next ping then has to ask
 /// by ARP, and the gateway's ARP reply teaches the bridge the port.
 pub(crate) const GUEST_LAN_SCRIPT: &str = concat!(
-    r#"fdb() { hexdump -v -e '6/1 "%02x" 1/1 " %u" 1/1 " %u" 1/4 " %u" 1/1 " %u" 3/1 "" "\n"' /sys/class/net/br-lan/brforward 2>/dev/null; }
+    r#"L=br-lan
+[ ! -d /sys/class/net/br-oxmgmt/bridge ] || { L=br-oxmgmt; echo "own $L"; }
+fdb() { hexdump -v -e '6/1 "%02x" 1/1 " %u" 1/1 " %u" 1/4 " %u" 1/1 " %u" 3/1 "" "\n"' /sys/class/net/$L/brforward 2>/dev/null; }
 sed -n 's/^nameserver \([0-9.]*\)$/dns \1/p' /tmp/resolv.conf.d/resolv.conf.auto 2>/dev/null
-echo "mac $(cat /sys/class/net/br-lan/address)"
-echo "ip $({ ip -4 addr show br-lan.1 2>/dev/null; ip -4 addr show br-lan; } | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)"
-{ ip -4 addr show br-lan.1 2>/dev/null; ip -4 addr show br-lan; } | sed -n 's/.*inet \([0-9./]*\).*/net \1/p'
-ip -4 route show default | awk '$1=="default" && $2=="via" && $4=="dev" && ($5=="br-lan" || $5=="br-lan.1") {print $3, $5; exit}' |
+echo "mac $(cat /sys/class/net/$L/address)"
+echo "ip $({ ip -4 addr show $L.1 2>/dev/null; ip -4 addr show $L; } | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)"
+{ ip -4 addr show $L.1 2>/dev/null; ip -4 addr show $L; } | sed -n 's/.*inet \([0-9./]*\).*/net \1/p'
+ip -4 route show default | awk -v l=$L '$1=="default" && $2=="via" && $4=="dev" && ($5==l || $5==l ".1") {print $3, $5; exit}' |
 while read -r gw dev; do
   neigh() { awk -v gw="$gw" -v dev="$dev" '$1==gw && $3 ~ /^0x[26]$/ && $6==dev {print "gateway", gw, $4; exit}' /proc/net/arp; }
   ping -c 1 -W 1 "$gw" >/dev/null 2>&1 </dev/null
@@ -48,7 +51,7 @@ while read -r gw dev; do
   fi
   neigh
 done
-for port in /sys/class/net/br-lan/brif/*; do
+for port in /sys/class/net/$L/brif/*; do
   [ -e "$port/port_no" ] || continue
   echo "port ${port##*/} $(cat "$port/port_no")"
 done
@@ -59,14 +62,16 @@ nft list table bridge unifi_guest 2>/dev/null | awk '$1 == "chain" && $2 ~ /^gue
     r#"
 nft list set bridge unifi_guest guest_ifs 2>/dev/null | grep -o '"[^"]*"' | tr -d '"' | sed 's/^/covered /'
 for i in /sys/class/net/*; do echo "live ${i##*/}"; done
-for br in /sys/class/net/br-uow[0-9]*; do
-  [ -d "$br/bridge" ] || continue
+for br in /sys/class/net/br-uow[0-9]* /sys/class/net/br-lan; do
+  [ -d "$br/bridge" ] && [ "${br##*/}" != $L ] || continue
   echo vlan "${br##*/}" $(ls "$br/brif" 2>/dev/null)
 done"#
 );
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct GuestLAN {
+    /// The AP has its address on MGMT_BRIDGE. br-lan is one of `vlans` then.
+    pub moved: bool,
     /// The first address of br-lan, the one nft redirect sends to. The kernel
     /// asks for a guest's MAC from the address in the guest's subnet, `local`.
     /// They differ when br-lan has more than one subnet.
@@ -123,6 +128,7 @@ pub(crate) fn parse_guest_lan(out: &str, ifnames: &[String]) -> (GuestLAN, Vec<I
             ("live", _) => _ = live.insert(*value),
             ("covered", _) => _ = covered.insert(*value),
             ("marker", _) => lan.marker = value.to_string(),
+            ("own", _) => lan.moved = *value == MGMT_BRIDGE,
             ("mac", _) if valid_mac(value) => lan.mac = value.to_string(),
             ("ip", _) if ip.is_some() => lan.ip = ip,
             ("net", _) => {
@@ -143,7 +149,8 @@ pub(crate) fn parse_guest_lan(out: &str, ifnames: &[String]) -> (GuestLAN, Vec<I
             }
             ("vlan", _) => {
                 let id = value.strip_prefix("br-uow").and_then(|v| v.parse::<u32>().ok());
-                if id.is_some_and(|id| id > 1 && id <= 4094 && *value == format!("br-uow{id}")) {
+                let tag = id.is_some_and(|id| id > 1 && id <= 4094 && *value == format!("br-uow{id}"));
+                if tag || lan.moved && *value == "br-lan" {
                     lan.vlans.push(value.to_string());
                     tagged.extend(more.iter().copied());
                 }
@@ -182,11 +189,11 @@ pub(crate) fn parse_guest_lan(out: &str, ifnames: &[String]) -> (GuestLAN, Vec<I
 /// all bindings. It does not depend on the uplink, as it is needed most when the
 /// gateway is on a guest port already. A frame to 01:80:c2:00:00:0e is learned
 /// before any hook and can still move it.
-pub(crate) fn gateway_drop(mac: &str) -> String {
+pub(crate) fn gateway_drop(bridge: &str, mac: &str) -> String {
     if mac.is_empty() {
         return String::new();
     }
-    format!("\t\tiifname @guest_ifs meta ibrname \"br-lan\" ether saddr {mac} drop\n")
+    format!("\t\tiifname @guest_ifs meta ibrname \"{bridge}\" ether saddr {mac} drop\n")
 }
 
 /// Writes an IPv4 address as the number that a raw nft match takes.
@@ -206,6 +213,15 @@ struct Gateway<'a> {
 }
 
 impl GuestLAN {
+    /// The bridge with the AP's own address.
+    pub(crate) fn own_bridge(&self) -> &'static str {
+        if self.moved {
+            MGMT_BRIDGE
+        } else {
+            "br-lan"
+        }
+    }
+
     fn known_gateway(&self) -> Option<Gateway<'_>> {
         let known = !self.gateway_mac.is_empty() && !self.uplink.is_empty();
         let (ip, subnet) = (self.gateway?, self.subnet?);
@@ -298,7 +314,8 @@ impl GuestLAN {
             _ = writeln!(src, "\t\tmeta ibrname {br} return");
             _ = writeln!(dst, "\t\tmeta obrname {br} return");
         }
-        pre.push_str(&gateway_drop(&self.gateway_mac));
+        let bridge = self.own_bridge();
+        pre.push_str(&gateway_drop(bridge, &self.gateway_mac));
         if let Some(gw) = self.known_gateway() {
             // The gateway and the AP are never servers in the rules below. They
             // have rules of their own, bound to their MAC.
@@ -317,62 +334,64 @@ impl GuestLAN {
             // option 51 as a timeout. Only an ACK writes guest_lease_caps, and a
             // binding counts only while it is in both sets. The server stays known
             // as long, so that the guest can ask for its MAC at a renewal.
-            dst.push_str(
+            _ = writeln!(
+                dst,
                 r#"		iifname != @guest_ifs udp sport 67 udp dport 68 jump guest_dhcp
 		udp sport 67 udp dport 68 drop
-		meta obrname "br-lan" @ll,0,48 . @nh,128,32 @guest_leases @ll,0,48 . @nh,128,32 @guest_lease_caps return
-"#,
+		meta obrname "{bridge}" @ll,0,48 . @nh,128,32 @guest_leases @ll,0,48 . @nh,128,32 @guest_lease_caps return"#
             );
             _ = writeln!(
                 dhcp,
                 r#"		ip saddr != {subnet} drop
 		@th,192,32 {{ {own_hex} }} drop
 		@th,192,32 @guest_servers drop
-		meta obrname "br-lan" @th,64,24 0x020106 @th,1952,56 0x63825363350105 @th,192,32 != 0 oifname . @th,288,48 . @th,96,32 @dhcp_requests update @guest_lease_caps {{ @th,288,48 . @th,192,32 }} update @guest_leases {{ @th,288,48 . @th,192,32 }} update @guest_servers {{ @nh,96,32 timeout {GUEST_LEASE_CAP} }}
-		meta obrname "br-lan" @th,64,24 0x020106 oifname . @th,288,48 . @th,96,32 @dhcp_requests accept"#
+		meta obrname "{bridge}" @th,64,24 0x020106 @th,1952,56 0x63825363350105 @th,192,32 != 0 oifname . @th,288,48 . @th,96,32 @dhcp_requests update @guest_lease_caps {{ @th,288,48 . @th,192,32 }} update @guest_leases {{ @th,288,48 . @th,192,32 }} update @guest_servers {{ @nh,96,32 timeout {GUEST_LEASE_CAP} }}
+		meta obrname "{bridge}" @th,64,24 0x020106 oifname . @th,288,48 . @th,96,32 @dhcp_requests accept"#
             );
             // A renewal sent to a server behind a relay would get its answer from
             // outside the subnet. Without one the client asks by broadcast.
             _ = writeln!(
                 req,
-                r#"		meta ibrname "br-lan" udp sport 68 udp dport 67 ip daddr != {{ 255.255.255.255, {subnet} }} drop"#
+                r#"		meta ibrname "{bridge}" udp sport 68 udp dport 67 ip daddr != {{ 255.255.255.255, {subnet} }} drop"#
             );
             // Limit forwarding to the learned gateway port (gateway_port) even if the
             // bridge later floods an unknown unicast. AP-directed ARP stays local.
             // A server may be on any port.
             _ = writeln!(
                 fwd,
-                r#"		iifname @guest_ifs meta ibrname "br-lan" ether type arp arp daddr ip != {{ {own} }} @nh,192,32 @guest_servers accept
-		iifname @guest_ifs meta ibrname "br-lan" ether type arp oifname != @gateway_port drop
-		iifname @guest_ifs meta ibrname "br-lan" ether type arp ether daddr != {gw_mac} drop"#
+                r#"		iifname @guest_ifs meta ibrname "{bridge}" ether type arp arp daddr ip != {{ {own} }} @nh,192,32 @guest_servers accept
+		iifname @guest_ifs meta ibrname "{bridge}" ether type arp oifname != @gateway_port drop
+		iifname @guest_ifs meta ibrname "{bridge}" ether type arp ether daddr != {gw_mac} drop"#
             );
             // The guest's own packets keep its binding from going idle. An update
             // adds a missing element, so both sets have to match before it.
-            src.push_str(r#"		meta ibrname "br-lan" @ll,48,48 . @nh,96,32 @guest_leases @ll,48,48 . @nh,96,32 @guest_lease_caps update @guest_leases { @ll,48,48 . @nh,96,32 } return
-"#);
+            _ = writeln!(
+                src,
+                r#"		meta ibrname "{bridge}" @ll,48,48 . @nh,96,32 @guest_leases @ll,48,48 . @nh,96,32 @guest_lease_caps update @guest_leases {{ @ll,48,48 . @nh,96,32 }} return"#
+            );
             for (ip, mac) in [(Some(gw.ip), gw.mac), (self.local, self.mac.as_str())] {
                 let Some(ip) = ip.filter(|_| !mac.is_empty()) else { continue };
                 // Turn broadcasts into unicast before the bridge selects ports.
                 _ = writeln!(
                     pre,
-                    r#"		iifname @guest_ifs meta ibrname "br-lan" arp operation request arp daddr ip {ip} ether daddr ff:ff:ff:ff:ff:ff ether daddr set {mac}"#
+                    r#"		iifname @guest_ifs meta ibrname "{bridge}" arp operation request arp daddr ip {ip} ether daddr ff:ff:ff:ff:ff:ff ether daddr set {mac}"#
                 );
                 _ = writeln!(
                     arp_in,
-                    r#"		meta ibrname "br-lan" ether daddr {mac} arp daddr ip {ip} @ll,48,48 . @nh,112,32 @guest_leases @ll,48,48 . @nh,112,32 @guest_lease_caps @nh,64,48 . @nh,112,32 @guest_leases @nh,64,48 . @nh,112,32 @guest_lease_caps goto arp_from_guest"#
+                    r#"		meta ibrname "{bridge}" ether daddr {mac} arp daddr ip {ip} @ll,48,48 . @nh,112,32 @guest_leases @ll,48,48 . @nh,112,32 @guest_lease_caps @nh,64,48 . @nh,112,32 @guest_leases @nh,64,48 . @nh,112,32 @guest_lease_caps goto arp_from_guest"#
                 );
                 _ = writeln!(
                     arp_out,
-                    r#"		meta obrname "br-lan" ether saddr {mac} arp saddr ether {mac} arp saddr ip {ip} goto arp_to_guest"#
+                    r#"		meta obrname "{bridge}" ether saddr {mac} arp saddr ether {mac} arp saddr ip {ip} goto arp_to_guest"#
                 );
             }
             _ = writeln!(
                 arp_in,
-                r#"		meta ibrname "br-lan" arp daddr ip != {{ {own} }} @nh,192,32 @guest_servers @ll,48,48 . @nh,112,32 @guest_leases @ll,48,48 . @nh,112,32 @guest_lease_caps @nh,64,48 . @nh,112,32 @guest_leases @nh,64,48 . @nh,112,32 @guest_lease_caps goto arp_from_guest"#
+                r#"		meta ibrname "{bridge}" arp daddr ip != {{ {own} }} @nh,192,32 @guest_servers @ll,48,48 . @nh,112,32 @guest_leases @ll,48,48 . @nh,112,32 @guest_lease_caps @nh,64,48 . @nh,112,32 @guest_leases @nh,64,48 . @nh,112,32 @guest_lease_caps goto arp_from_guest"#
             );
             _ = writeln!(
                 arp_out,
-                r#"		meta obrname "br-lan" arp saddr ip != {{ {own} }} @nh,112,32 @guest_servers goto arp_to_guest"#
+                r#"		meta obrname "{bridge}" arp saddr ip != {{ {own} }} @nh,112,32 @guest_servers goto arp_to_guest"#
             );
         }
         format!(
@@ -384,7 +403,7 @@ impl GuestLAN {
 	set arp_requests {{ type ifname . ether_addr . ipv4_addr . ipv4_addr; flags dynamic,timeout; timeout 10s; size 4096; }}
 	chain guest_source {{
 		udp sport 67 udp dport 68 drop
-{req}		meta ibrname "br-lan" udp sport 68 udp dport 67 @th,64,24 0x010106 @th,1952,32 0x63825363 update @dhcp_requests {{ iifname . @ll,48,48 . @th,96,32 }} return
+{req}		meta ibrname "{bridge}" udp sport 68 udp dport 67 @th,64,24 0x010106 @th,1952,32 0x63825363 update @dhcp_requests {{ iifname . @ll,48,48 . @th,96,32 }} return
 {src}		drop
 	}}
 	chain guest_dhcp {{
@@ -417,8 +436,8 @@ impl GuestLAN {
 	chain guest_arp_output {{ type filter hook output priority 0; policy accept;
 		oifname @guest_ifs meta mark & 0x30000000 == 0x20000000 drop
 		oifname @guest_ifs ether type arp jump guest_arp_out
-		oifname @guest_ifs meta obrname "br-lan" ether type ip udp sport 67 udp dport 68 jump guest_dhcp
-		oifname @guest_ifs meta obrname "br-lan" ether type ip udp sport 67 udp dport 68 drop
+		oifname @guest_ifs meta obrname "{bridge}" ether type ip udp sport 67 udp dport 68 jump guest_dhcp
+		oifname @guest_ifs meta obrname "{bridge}" ether type ip udp sport 67 udp dport 68 drop
 	}}
 "#
         )

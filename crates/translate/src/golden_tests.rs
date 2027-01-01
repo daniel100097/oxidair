@@ -57,6 +57,8 @@ pub(crate) fn features(v: &Value) -> Features {
         no_radios: field(v, "NoRadios"),
         ccmp: field(v, "CCMP"),
         cmac: field(v, "CMAC"),
+        // not in the recorded input
+        ..Features::default()
     }
 }
 

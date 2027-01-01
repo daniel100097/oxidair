@@ -3,7 +3,7 @@
 //! The way back from a change of the settings that nobody confirmed: at boot,
 //! after a lost timer, and what is kept when it does not work.
 
-use crate::apply::{keep_backups, RUN_DIR_SCRIPT};
+use crate::apply::{keep_backups, RUN_DIR_SCRIPT, WIFI_OUT_OF_MANAGEMENT};
 use crate::client::{lock, Client};
 use crate::mesh::MESH_UPLINK_OWNED;
 use base::exec::shell_within;
@@ -207,7 +207,7 @@ if reload_package system; then
     /etc/init.d/system reload; /etc/init.d/sysntpd restart; /etc/init.d/log reload
 fi
 if reload_package network; then
-    /etc/init.d/network reload
+    %[1]s/etc/init.d/network reload
     sleep 3
     # A bridge change can detach AP interfaces even without a wireless edit.
     [ -z "$bridge" ] || wifi
@@ -218,7 +218,7 @@ rm -f /etc/config/*.pre-unifi-$id /var/run/oxidair/rollback-$id.sh /var/run/oxid
 "#;
 
 pub(crate) fn recover_live() -> String {
-    recover_files(&keep_backups("$id")) + RECOVER_LIVE
+    recover_files(&keep_backups("$id")) + &RECOVER_LIVE.replace("%[1]s", WIFI_OUT_OF_MANAGEMENT)
 }
 
 // A damaged list is data. Never take paths from its contents. Keep only

@@ -91,7 +91,9 @@ N=$R/mesh.station
 M=/etc/oxidair/mesh.mac
 mkdir -p $R && chmod 700 $R
 # armed: New joins are allowed. The controller's policy is the file D.
-armed() { [ -s "$C" ] && [ ! -e "$D" ]; }
+# br-oxmgmt: The AP's own address is in a VLAN, and lan is that bridge. A station
+# would close a loop there, and the cable cannot be asked through br-lan.
+armed() { [ -s "$C" ] && [ ! -e "$D" ] && [ ! -e /sys/class/net/br-oxmgmt ]; }
 paused() {
 	[ -s "$R/mesh.halt" ] && read -r deadline < "$R/mesh.halt" && read -r uptime idle < /proc/uptime || return 1
 	[ "${uptime%%.*}" -lt "$deadline" ]

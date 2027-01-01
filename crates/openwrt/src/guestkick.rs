@@ -60,7 +60,7 @@ impl Client {
     /// Lists the stations of an interface that has this SSID.
     fn guests_of(&self, iface: &str, ssid: &str, vlan: &str) -> Result<Vec<String>> {
         let bridge = match vlan {
-            "" => "*/br-uow[0-9]*) echo vlan; exit 0;;".to_string(),
+            "" => "*/br-uow[0-9]*) echo vlan; exit 0;; */br-lan) [ ! -d /sys/class/net/br-oxmgmt/bridge ] || { echo vlan; exit 0; };;".to_string(),
             id => format!("*/br-uow{id}) ;; *) echo elsewhere; exit 0;;"),
         };
         let out = self.run(&format!(

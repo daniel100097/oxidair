@@ -163,3 +163,34 @@ fn messages_of_an_apply() {
         assert_eq!(applied_msg("7", how), want);
     }
 }
+
+/// With the AP's address on the move the controller has to answer to the new
+/// one. Another interface of the AP proves nothing.
+#[test]
+fn controller_on_the_new_address() {
+    let to_vlan = [Op::add(MGMT_DEVICE, "device"), Op::set("network.lan.device", MGMT_BRIDGE, "br-lan")];
+    let other_vlan = [Op::list(format!("{MGMT_DEVICE}.ports"), vec!["eth0.30".into()], "eth0.20")];
+    let back = [Op::set("network.lan.device", "br-lan", MGMT_BRIDGE), Op::del(MGMT_DEVICE, "device")];
+    let ports = [Op::set("network.lan.device", "br-lan.1", "br-lan")];
+    let ap = Client::func(|cmd, _| {
+        let on = |dev: &str| cmd.contains(&format!("show dev {dev};"));
+        let out = if on(MGMT_BRIDGE) { "    inet 192.0.2.60/24 scope global\n" } else { "" };
+        let out = if on("br-lan") { "    inet 198.51.100.2/24 scope global\n" } else { out };
+        Ok(out.into())
+    });
+    let (new, lan, other) = ("192.0.2.60", "198.51.100.2", "203.0.113.9");
+    for (name, ops, good) in [
+        ("to a VLAN", &to_vlan[..], vec![new]),
+        ("to another VLAN", &other_vlan, vec![new]),
+        ("back", &back, vec![lan]),
+        ("ports only", &ports, vec![new, lan, other]),
+        ("nothing", &[], vec![new, lan, other]),
+    ] {
+        for from in [new, lan, other] {
+            let got = from_own_address(&ap, ops, from.parse().unwrap());
+            assert_eq!(got.is_ok(), good.contains(&from), "{name}, {from}: {got:?}");
+        }
+    }
+    let gone = Client::func(|_, _| Err(Failed::new(base::err!("no such interface"))));
+    assert!(from_own_address(&gone, &to_vlan, new.parse().unwrap()).is_err());
+}

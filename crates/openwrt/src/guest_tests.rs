@@ -108,7 +108,7 @@ fn ap_itself() {
 #[test]
 fn callback_mark() {
     for vlans in [false, true] {
-        let rules = guest_nat(vlans);
+        let rules = guest_nat(vlans, "br-lan");
         has(&rules, &["meta mark 0x10000001 tcp dport 8882 redirect to :8882"]);
         // The guests of a VLAN go to their own redirector, ahead of the rule for all
         let vlan = rules
@@ -143,7 +143,7 @@ fn guest_dump() {
     for _ in 0..2 {
         let rs = guest_ruleset(&names(&["nosuch-ap9"]), &g, &addrs(&["192.0.2.53"]), lan.clone()).unwrap();
         rules += &[
-            &guest_nat(true),
+            &guest_nat(true, "br-lan"),
             "
 ",
             &rs,
@@ -192,7 +192,7 @@ fn hostile_settings() {
 // When the guest settings cannot be applied the guests are cut off.
 #[test]
 fn closed() {
-    let rs = guest_closed(&names(&["phy0-ap2", "phy1-ap2"]), "").unwrap();
+    let rs = guest_closed(&names(&["phy0-ap2", "phy1-ap2"]), NO_GATEWAY).unwrap();
     has(
         &rs,
         &[
@@ -209,7 +209,10 @@ fn closed() {
         n("iifname @guest_ifs drop") == 2 && n("jump") == 0 && n("accept;") == 3,
         "the closed ruleset lets something through:\n{rs}"
     );
-    assert!(guest_closed(&names(&["x; flush ruleset"]), "").is_err(), "a bad interface name was taken");
+    assert!(
+        guest_closed(&names(&["x; flush ruleset"]), NO_GATEWAY).is_err(),
+        "a bad interface name was taken"
+    );
 }
 
 // The portal scripts run under set -e, as set_guest runs them. The pid file
@@ -437,7 +440,7 @@ nft() { if [ "$2" = - ]; then cat; else echo "nft $*"; fi; }
 fn redirect_is_local() {
     for vlans in [false, true] {
         has(
-            &guest_nat(vlans),
+            &guest_nat(vlans, "br-lan"),
             &[r#"chain forward { type filter hook forward priority -10; policy accept;
 		iifname { "br-lan", "br-lan.1" } meta mark { 0x10000000, 0x10000001, 0x40000000 } drop
 	}"#],

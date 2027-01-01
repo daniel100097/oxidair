@@ -5,6 +5,7 @@
 use crate::LLDPNeighbor;
 use base::{Result, Time};
 use std::collections::{BTreeMap, BTreeSet};
+use translate::MGMT_BRIDGE;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
@@ -23,6 +24,9 @@ pub struct Snapshot {
     pub ip: String,
     pub netmask: String,
     pub gateway: String,
+    /// eth0.20: the port of the AP's own VLAN (Network Override), "" = the AP
+    /// has its address on br-lan
+    pub mgmt_port: String,
     pub radios: Vec<Radio>,
     pub ports: Vec<Port>,
     pub arp: BTreeMap<String, String>, // mac -> ip
@@ -453,7 +457,8 @@ if [ -n "$sws$stas" ]; then
 fi
 for i in /sys/class/net/uowmesh0.sta*; do [ -e "$i/brport/port_no" ] && printf '=== meshport %s\n%s\n' "${i##*/}" "$(cat "$i/brport/port_no")"; done
 echo "=== lldp"; lldpctl -f json0 2>/dev/null || true
-echo "=== lan"; (ip -4 addr show br-lan.1 2>/dev/null; ip -4 addr show br-lan); cat /sys/class/net/br-lan/address
+echo "=== lan"; if [ -d /sys/class/net/br-oxmgmt/bridge ]; then ip -4 addr show br-oxmgmt; else (ip -4 addr show br-lan.1 2>/dev/null; ip -4 addr show br-lan); fi; cat /sys/class/net/br-lan/address
+for i in /sys/class/net/br-oxmgmt/brif/*.[0-9]*; do [ -e "$i" ] && [ ! -e "/sys/class/net/${i##*/}/phy80211" ] && printf '=== mgmt\n%s\n' "${i##*/}"; done; true
 "###
 }
 
@@ -504,6 +509,15 @@ pub(crate) fn sort_vaps(v: &mut [Radio]) {
     v.sort_by(|a, b| (a.mode == "Client", &a.iface).cmp(&(b.mode == "Client", &b.iface)));
 }
 impl Snapshot {
+    /// The bridge with the AP's own address.
+    pub fn own_bridge(&self) -> &'static str {
+        if self.mgmt_port.is_empty() {
+            "br-lan"
+        } else {
+            MGMT_BRIDGE
+        }
+    }
+
     // During startup stock OpenWrt may have no hostapd_cli. Ask the
     // control socket only when neither ubus nor the CLI gave a state.
     pub(crate) fn fill_bss_status(&mut self, dir: &str) {
@@ -800,13 +814,14 @@ impl Snapshot {
                 if mac != "00:00:00:00:00:00" {
                     // br-lan.1 is br-lan with a bridge that filters VLANs
                     let bridge = f.nth(1).and_then(|dev| dev.split('.').next()).unwrap_or_default();
-                    if bridge == "br-lan" || bridge.starts_with("br-uow") {
+                    if matches!(bridge, "br-lan" | MGMT_BRIDGE) || bridge.starts_with("br-uow") {
                         self.arp_on.insert((mac.to_lowercase(), bridge.into()), ip.into());
                     }
                     self.arp.insert(mac.to_lowercase(), ip.into());
                 }
             }
         }
+        self.mgmt_port = secs.get("mgmt").trim().into();
         // br-lan.1 may precede br-lan. Keep the first address.
         for line in secs.get("lan").lines() {
             let mut f = line.split_whitespace();
@@ -997,6 +1012,11 @@ fn vlan(id: &str) -> Option<i64> {
     id.parse().ok().filter(|n| (1..=4094).contains(n))
 }
 
+/// The VLAN of a port such as eth0.20, 0 without one.
+pub(crate) fn mgmt_vlan(port: &str) -> i64 {
+    port.rsplit_once('.').and_then(|(_, id)| vlan(id)).unwrap_or_default()
+}
+
 // A missing association list is different from a successful empty one.
 pub(crate) fn parse_radio(iface: &str, phy: &str, secs: &SecMap<'_>) -> Result<Radio> {
     let get = |prefix: &str| secs.get(&format!("{prefix} {iface}"));
@@ -1041,8 +1061,10 @@ pub(crate) fn parse_radio(iface: &str, phy: &str, secs: &SecMap<'_>) -> Result<R
             .trim()
             .rsplit('/')
             .next()
-            .and_then(|s| s.strip_prefix("br-uow"))
-            .and_then(vlan)
+            .and_then(|s| match s {
+                MGMT_BRIDGE => Some(mgmt_vlan(secs.get("mgmt").trim())),
+                _ => s.strip_prefix("br-uow").and_then(vlan),
+            })
             .unwrap_or_default(),
         ..Default::default()
     };

@@ -157,6 +157,7 @@ lead to the tests for each rule.
 1. [`inform_once_key()`, `inform_once_gcm_only()`, `inform_once_reflected()`](../crates/oxidair/src/run_tests.rs).
 2. [`apply_adopt_on_adopted_ap()`, `load_old_state()`, `keys_from_replies()`](../crates/device/src/session_tests.rs).
 3. [`history_name_from_version()`](../crates/device/src/session_tests.rs),
+   [`hostile_settings()` for the management VLAN](../crates/translate/src/management_tests.rs),
    [`hostile_settings()`](../crates/openwrt/src/guest_tests.rs),
    [`batch_control_characters()`](../crates/openwrt/src/apply_tests.rs).
 4. [`no_shared_temp_files()`, `runtime_directory()`](../crates/openwrt/src/apply_tests.rs).
@@ -310,6 +311,10 @@ reason for a difference before you change an expected result.
   that removes the basic package before it downloads the full one. A router on which the
   download failed had none at all. [full-wpad.sh](packaging.md#the-full-wpad) has all files
   first. The tests put its name in the place of the recorded command.
+- **The AP's own address can be in a VLAN** ([Network
+  Override](#management-vlan-network-override)). The scripts that read the AP and the
+  rules for its bridge ask which one that is. Without the override the rules are the
+  recorded ones.
 - **The guests' DNS forwarder starts again when the AP gets another address.** It kept
   listening on the old one, and guests on the AP's own bridge had no DNS.
 - **The AP's own address on the adoption port is the present one**, not that of the start
@@ -323,7 +328,7 @@ reason for a difference before you change an expected result.
   the files of an older version.
 
 The recorded files stay as they are. [testdata/changed](../testdata/changed/) lists each
-change in the rules with its reason, and the test makes it in the recorded result
+change in the rules and the larger scripts with its reason, and the test makes it in the recorded result
 before it compares.
 
 ## Damaged input
@@ -734,7 +739,10 @@ are not UCI (nftables, tc, usteer, snmpd, hostapd runtime lists).
    asks for other IP settings: Without that, every later change would take
    the AP off the network for a minute and be rolled back with them.
    Only `proto`, `ipaddr`, `netmask`, `gateway`, `dns` and a change of
-   `device` on `network.lan` count, also when reading an older refusal.
+   `device` on `network.lan` count, also when reading an older refusal, and
+   the port of the [management VLAN](#management-vlan-network-override).
+   When the refused settings include a move to or from that VLAN, only
+   the AP's address stays where it is.
    VLAN bridges are tried again with their WLANs unless the refused
    settings include a move between `br-lan` and `br-lan.1`. Then the
    current bridge and its VLANs stay in place together. Existing tagged
@@ -967,7 +975,7 @@ seconds.
 | `vlan.N`, `bridge.N` | Per-VLAN bridge on the cable port. See [VLANs](#vlans) |
 | `mesh.*`, the `vwire` VAP | Mesh-uplink watcher. See [Mesh](#mesh-wireless-uplink) |
 | `system.timezone`, `ntpclient.N.server` | `system.@system[0].timezone`, `system.ntp.server`. The daemon also compares the AP's clock with the controller's once a minute (`server_time_in_utc` in every reply). More than 30 s apart: It restarts `sysntpd`, and if the clock is still off two minutes later it sets the controller's time. Reason: On an AP with a DHCP address, OpenWrt can start the jailed `ntpd` before the lease arrives. The jail keeps the empty `resolv.conf` of that moment, so `ntpd` never resolves its servers and the clock stays wrong after every boot |
-| `netconf`, `dhcpc`, `route`, `resolv` (management IP) | `network.lan` `proto dhcp` or `static` (`ipaddr`, `netmask`, `gateway`, `dns`). An explicit `proto none` leaves the LAN unnumbered so a separate management interface can own the default route. A static address other than the one the daemon reaches the AP on is refused |
+| `netconf`, `dhcpc`, `route`, `resolv` (management IP) | `network.lan` `proto dhcp` or `static` (`ipaddr`, `netmask`, `gateway`, `dns`). An explicit `proto none` leaves the LAN unnumbered so a separate management interface can own the default route. A static address other than the one the daemon reaches the AP on is refused, unless the AP [moves to another VLAN](#management-vlan-network-override) with it |
 | `users.N` (site Device SSH Authentication, sha512-crypt) | Extra uid-0 logins in `/etc/passwd` / `/etc/shadow`. Only accounts listed in `/etc/oxidair/users` are touched, never root or system accounts |
 | `syslog.remote.*` | Plain: `logd` with `log_ip` / `log_port` / `log_proto`, reloading `log` on apply and rollback; encrypted: The daemon forwards itself ([Encrypted remote syslog](#encrypted-remote-syslog)) |
 | `snmp.*` (`version`, `community`, `user.N`) | `/etc/oxidair/snmpd.conf` (mode 600) and an snmpd procd instance. The version must be explicit and each selected version needs complete credentials. Invalid settings remove the managed configuration. With SNMP off, provisioning skips writing a temporary configuration. After an upgrade, older files stay inactive until the daemon rewrites them from valid settings. OpenWrt's own `snmpd` service is stopped and disabled while a valid managed configuration exists, because it would hold port 161 with its default config. OpenWrt's `snmpd` package is `snmpd-nossl`, so SNMPv3 auth/priv is not available |
@@ -2700,7 +2708,7 @@ For a WLAN on VLAN `<vid>`:
 - A second bridge `bridge.2.devname=br0.<vid>` whose ports are the WLAN's
   VAPs (`wifi0ap5`, `wifi1ap6`, ...) and `eth0.<vid>`, `eth1.<vid>`, ...
 - `netconf.N.devname=br0.<vid>` with `ip=0.0.0.0`: The AP has no address on
-  the VLAN.
+  the VLAN. Its own VLAN is [another matter](#management-vlan-network-override).
 
 A VAP's own `wireless.N` block has no VLAN key: Membership is the bridge
 port list.
@@ -2801,6 +2809,82 @@ enhancement on the LAN is then unavailable.
   removed, `network.lan` back on `br-lan`, Wi-Fi bridges back on
   `<port>.<vid>`).
 
+### Management VLAN (Network Override)
+
+Code: `crates/translate/src/management.rs`.
+
+**What the controller sends** (recorded from Network 10.6.111 for a U7PG2 and a
+U6IW, the same for both): `br0` stays the bridge with the AP's address (`netconf.1`,
+`dhcpc.1` or `route.1` and `resolv`). Its port is `eth0.<vid>` now, and the WLANs
+of that VLAN are in it. `eth0` and the untagged WLANs are in `br-trunk`. So the
+VLAN is the tag of the cable port in `br0`. A VLAN without a WLAN is sent in the same way. With
+the portal and an untagged guest WLAN the firmware also asks for an address on
+`br-trunk`.
+
+**OpenWrt:** `network.lan` is the interface with the AP's address and stays so. Its
+DHCP client, its firewall zone and everything of the user's that names `lan` go
+with it. It moves to a bridge of its own:
+
+| UCI | |
+|---|---|
+| `network.uowmgmt` | Bridge device `br-oxmgmt` with the port `<port>.<vid>`, or `br-lan.<vid>` on a `br-lan` that [filters VLANs](#in-wall-ethernet-ports). It has the MAC address of `br-lan`, by which the controller knows the AP |
+| `network.lan.device` | `br-oxmgmt` |
+| `network.uowlan` | `br-lan` (or `br-lan.1`) with `proto none`. The untagged WLANs have `network uowlan` |
+| `network.uow<vid>` | `br-oxmgmt`, when the VLAN has WLANs. Their sections do not change |
+| `ipv6 0` on the device `br-lan` | No link-local address there. `uow_ipv6` marks it as ours |
+
+Without the override all of it goes, and the settings are the ones from before. The
+name does not start with `br-uow`, as the rules for those bridges keep everybody
+away from the AP.
+
+- **The port** is `uplink_port`, else the one that the gateway is behind, else the only
+  port of `br-lan`. It is not guessed, other than for WLANs. The cable has to stay in
+  that port.
+- **The kernel** takes packets for any address of the AP on each interface. So a
+  host of the untagged network could reach the AP around the router. The table
+  `inet unifi_lan` drops what arrives on `br-lan` for an address that is not on
+  `br-lan`. It is right in both states, so nothing has to remove it after a rollback.
+- **Guests:** The rules for `br-lan` are those for the bridge with the AP's address and
+  its gateway, `br-oxmgmt` now. `br-lan` is treated as the bridges of the VLANs
+  are. A guest WLAN in the AP's own VLAN works with and without the portal. With the
+  portal, guests on the untagged network are cut off, as the AP has no address there.
+  Give that WLAN a VLAN. The plan has a note. The AP can have an address for the
+  [portal](#portal-on-a-vlan) in the VLAN that becomes its own. It usually gets the
+  same one again, so the apply removes the routing rule for it (`leave_guest_vlan`).
+- **The Wi-Fi restarts once**, each time the address moves: netifd puts a WLAN into
+  `lan` while `lan` still has its old bridge, which then stays without a port. Seen on
+  24.10.8 each time. So the Wi-Fi goes down before the network reload, also in a rollback
+  (`WIFI_OUT` in [apply.rs](../crates/openwrt/src/apply.rs)).
+
+**Left off**, with a note in the plan and the other settings applied:
+
+- With `mesh_uplink` or `mesh_downlink`. The watchers ask for the gateway on
+  the ports of `br-lan`, and a station in `lan` would close a loop on `br-oxmgmt`. The
+  watchers stay quiet while this bridge is there. Switching mesh on brings
+  the address back to the LAN.
+- On a router with a `swconfig` switch: It drops tags that it has no VLAN for, and the
+  daemon does not write its settings.
+- When `br-lan` has `bridge-vlan` sections of the user's, or another section uses
+  `br-lan`, `<port>.<vid>` or our names, or `lan` is not on `br-lan` or has no address.
+- When the port is not known, or the VLAN or the fixed address is not usable.
+
+The IP settings are for the chosen network. While the AP is not in it they are left alone.
+
+**Safety:** The change goes through the [same steps](#how-a-change-is-applied) as any other:
+backups on flash, the timer, the health check, recovery at boot. The health check wants a connection to
+the controller that starts from an address of the new bridge. Another
+interface of the AP proves nothing. The refusal in `network-refused.txt` holds the
+VLAN too: Another VLAN, or the old network, is a new request. Until then the plan
+keeps the present network (`keep_management`) and applies the rest.
+A fixed address is refused as before when only the address changes. Together with a
+move it is tried, as the address must be another one there.
+
+**After Remove** the AP stays in its VLAN, as its other settings stay. Remove
+Network Override first when the package is to go or the AP is to move to a network
+without that VLAN. By hand: `uci set network.lan.device=br-lan`, delete
+`network.uowlan`, `network.uowmgmt` and the options `ipv6` and `uow_ipv6` of
+`br-lan`, set `network lan` for the WLANs with `uowlan`, commit and restart.
+
 ### Enterprise WLANs
 
 With apply enabled, an upgrade can reload Wi-Fi and bring a previously
@@ -2874,11 +2958,6 @@ Fast transition stays off for Enterprise WLANs.
 
 ### Not built
 
-- Moving AP management to a tagged VLAN with Network Override. For VLAN 20,
-  Network 10.6.111 put `eth0.20` in `br0` and `eth0` in `br-trunk`, with
-  DHCP on `br0`. The daemon left management on the native LAN. The device
-  page showed VLAN 20 even though the AP still had its native DHCP lease
-  and default route.
 - Separate `<port>.<vid>` devices on multiple cable ports for one WLAN.
   Tagged downlinks use [bridge VLAN filtering](#in-wall-ethernet-ports).
 - VLANs known only to the RADIUS server (see [Enterprise WLANs](#enterprise-wlans)).

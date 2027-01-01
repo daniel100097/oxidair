@@ -235,7 +235,8 @@ fn golden_down_scripts() {
             "mesh_down_rules" => down_rules!(),
             _ => continue,
         };
-        base::golden::same(&c.name, script, c.output.as_str().unwrap());
+        let want = crate::guest_golden_tests::changed_script(&c.name, c.output.as_str().unwrap());
+        base::golden::same(&c.name, script, &want);
     }
 }
 

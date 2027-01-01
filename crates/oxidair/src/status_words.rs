@@ -508,6 +508,36 @@ pub(crate) fn features(f: &Facts<'_>) -> Vec<Feature> {
             add(SOCKETS, "works", "UniFi shows them and can set them up.", none());
         }
     }
+    const OWN: &str = "A separate network for managing the router";
+    if !f.snap.mgmt_port.is_empty() {
+        let vlan = f.snap.mgmt_port.rsplit('.').next().unwrap_or_default();
+        let why = format!("The router is managed in VLAN {vlan}, as chosen in UniFi (Network Override).");
+        add(OWN, "works", &why, none());
+    } else if f.cfg.mesh_up || f.cfg.mesh_down {
+        add(
+            OWN,
+            "no",
+            "UniFi can show such a network (Network Override). The router stays in the one it is in while a \
+             connection without a cable is switched on.",
+            "Switch off both connections without a cable in the settings below.".into(),
+        );
+    } else if f.snap.ports.iter().any(|p| !p.switch.is_empty()) {
+        add(
+            OWN,
+            "no",
+            "UniFi can show such a network (Network Override). The router stays in the one it is in, because of \
+             the kind of switch in it.",
+            none(),
+        );
+    } else {
+        add(
+            OWN,
+            "works",
+            "Choose it in UniFi under Network Override. When UniFi does not answer there, the router goes back \
+             by itself.",
+            none(),
+        );
+    }
     if f.cfg.mesh_up {
         add(
             "Connection to UniFi without a cable (mesh)",
@@ -545,12 +575,6 @@ pub(crate) fn features(f: &Facts<'_>) -> Vec<Feature> {
         "never",
         "Never, on purpose: UniFi's firmware would destroy this router. Oxidair refuses it.",
         "Update OpenWrt instead, and ignore the offer in UniFi.".into(),
-    );
-    add(
-        "A separate network for managing the router",
-        "never",
-        "UniFi can show such a network (Network Override), the router stays in the one it is in.",
-        none(),
     );
     add(
         "Debug Terminal in UniFi",

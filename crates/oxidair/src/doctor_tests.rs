@@ -828,3 +828,27 @@ fn swap_text_postinst() {
         assert!(out.status.success() && text.contains(&format!("oxidair:   {FULL_WPAD}\n")), "{text}");
     }
 }
+
+/// The AP has its address in the VLAN that UniFi chose for it.
+#[test]
+fn management_vlan() {
+    let moved = |a: &mut Ap| {
+        a.setup = a.setup.replace("route br-lan", "route br-oxmgmt") + "mgmt eth0.20\n";
+        a.collect += "=== mgmt\neth0.20\n";
+    };
+    let mut a = Ap::new();
+    moved(&mut a);
+    let (out, code) = a.run();
+    for want in [
+        "OK    management network: MAC address 02:00:00:00:00:01, IPv4 address 192.0.2.2 on eth0.20",
+        "OK    gateway: 192.0.2.1 is reached through br-oxmgmt",
+    ] {
+        assert!(out.contains(want), "no {want:?} in\n{out}");
+    }
+    assert!(code == 0 && !out.contains("FAIL") && !out.contains("WARN"), "{out}");
+    let mut a = Ap::new();
+    moved(&mut a);
+    a.collect = a.collect.replace("    inet 192.0.2.2/24 brd 192.0.2.255 scope global br-lan\n", "");
+    let (out, _) = a.run();
+    assert!(out.contains("WARN  management network: No IPv4 address on eth0.20"), "{out}");
+}

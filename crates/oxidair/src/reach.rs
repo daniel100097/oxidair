@@ -2,12 +2,29 @@
 
 use base::{bail, clock, Dur, Result, Url};
 use http::Roots;
-use std::net::TcpStream;
+use std::net::{IpAddr, TcpStream};
 
 /// Whether the controller answers, over the routing of an inform POST and with
-/// the system's trust roots, but without posting an inform.
-pub(crate) fn reachable(inform_url: &str) -> Result<()> {
-    check_inform_endpoint(inform_url, Dur::secs(5), inform::dial_context, &Roots::system())
+/// the system's trust roots, but without posting an inform. Returns the address
+/// that it answered to.
+pub(crate) fn reachable(inform_url: &str) -> Result<IpAddr> {
+    let from = std::cell::Cell::new(None);
+    let dial = |host: &str, port: u16, limit: Dur| {
+        let conn = inform::dial_context(host, port, limit)?;
+        from.set(Some(conn.local_addr()?.ip().to_canonical()));
+        Ok(conn)
+    };
+    check_inform_endpoint(inform_url, Dur::secs(5), dial, &Roots::system())?;
+    from.get().ok_or_else(|| base::err!("no connection"))
+}
+
+/// Whether the output of `ip addr show` has this address.
+pub(crate) fn has_address(out: &str, ip: IpAddr) -> bool {
+    out.lines().any(|line| {
+        let mut w = line.split_whitespace();
+        let (Some("inet" | "inet6"), Some(addr)) = (w.next(), w.next()) else { return false };
+        addr.split('/').next().and_then(|a| a.parse::<IpAddr>().ok()) == Some(ip)
+    })
 }
 
 /// Uses the same default ports as an HTTP client. A TCP listener alone does
@@ -51,10 +68,21 @@ mod tests {
     use translate::Op;
 
     #[test]
+    fn address_of_an_interface() {
+        let out = "7: br-oxmgmt: <UP> mtu 1500\n    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff\n    inet 192.0.2.60/24 brd 192.0.2.255 scope global br-oxmgmt\n    inet6 2001:db8::1/64 scope global\n";
+        for (ip, want) in
+            [("192.0.2.60", true), ("2001:db8::1", true), ("192.0.2.6", false), ("192.0.2.255", false)]
+        {
+            assert_eq!(has_address(out, ip.parse().unwrap()), want, "{ip}");
+        }
+        assert!(!has_address("", "192.0.2.60".parse().unwrap()));
+    }
+
+    #[test]
     fn a_listener() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/inform", l.local_addr().unwrap());
-        reachable(&url).unwrap();
+        assert_eq!(reachable(&url).unwrap().to_string(), "127.0.0.1");
         drop(l);
         assert!(reachable(&url).is_err(), "closed port: reachable");
         assert!(reachable("not a url").is_err(), "bad URL: reachable");

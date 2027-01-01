@@ -36,6 +36,12 @@ fn seeds() -> Vec<Parts> {
             seeds.push(parts([lines(cfg, false), cur, seeds.len().wrapping_mul(2743).to_string()]));
         }
     }
+    let moved = format!("{CUR}\nnetwork.lan.device='br-oxmgmt'\nnetwork.uowmgmt=device\nnetwork.uowmgmt.ports='wan.20'\nnetwork.uowlan=interface\n");
+    for (own, address) in [("20", ""), ("20", "192.0.2.60"), ("", "")] {
+        for cur in [CUR, &moved] {
+            seeds.push(parts([&management::tests::settings(own, address), cur, "896"]));
+        }
+    }
     seeds
 }
 
@@ -59,6 +65,8 @@ fn features(n: i64, cur: &UCI) -> Features {
         bridge_filter: bit(13),
         bridge_multicast: bit(14),
         force11k: bit(15),
+        keep_management: bit(0) && bit(2),
+        mac: port(6, "02:00:00:00:00:a0"),
         mesh_down: port(1, "dd0a00"),
         phys: bit(3).then(|| {
             let radios = cur.iter().filter(|(_, v)| *v == "wifi-device").enumerate();

@@ -8,7 +8,8 @@ use std::fmt::Write;
 #[test]
 fn golden_collect_script() {
     for case in golden::cases("openwrt/collect_script.jsonl") {
-        golden::same(&case.name, collect_script(), case.output.as_str().unwrap());
+        let want = crate::guest_golden_tests::changed_script(&case.name, case.output.as_str().unwrap());
+        golden::same(&case.name, collect_script(), &want);
     }
 }
 

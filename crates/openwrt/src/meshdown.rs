@@ -139,7 +139,7 @@ ok=0
 miss=0
 tick=0
 look() {
-	if ! cables || [ "$(uci -q get wireless.unifi_mesh)" = wifi-iface ]; then
+	if ! cables || [ "$(uci -q get wireless.unifi_mesh)" = wifi-iface ] || [ -e $N/br-oxmgmt ]; then
 		ok=0 miss=0 tick=0
 		return
 	fi
