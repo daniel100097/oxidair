@@ -310,6 +310,8 @@ reason for a difference before you change an expected result.
   that removes the basic package before it downloads the full one. A router on which the
   download failed had none at all. [full-wpad.sh](packaging.md#the-full-wpad) has all files
   first. The tests put its name in the place of the recorded command.
+- **The guests' DNS forwarder starts again when the AP gets another address.** It kept
+  listening on the old one, and guests on the AP's own bridge had no DNS.
 - **hostapd can read its MAC list after a change without a Wi-Fi reload.** The
   apply ran with `umask 077` to its end, so the new
   `/var/run/hostapd-<interface>.maclist` was for root alone. hostapd runs as the

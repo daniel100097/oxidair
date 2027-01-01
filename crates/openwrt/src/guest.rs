@@ -380,6 +380,23 @@ pub(crate) fn guest_ruleset(
 /// no DNS server for the LAN; only redirected guest DNS reaches it.
 pub const GUEST_DNS_PORT: u16 = 5300;
 
+/// Starts the forwarder on `ip` unless it runs there. One that listens on an
+/// address that the AP had before goes: Nobody would get an answer.
+pub(crate) fn guest_dns_start(ip: Ipv4Addr) -> String {
+    format!(
+        r#"c=; [ ! -f /var/run/unifi-guest-dns.pid ] || c=$(tr '\0' ' ' < /proc/$(cat /var/run/unifi-guest-dns.pid)/cmdline 2>/dev/null) || c=
+case $c in
+*' --listen-address={ip} '*) ;;
+*dnsmasq*' --port={GUEST_DNS_PORT} '*) kill $(cat /var/run/unifi-guest-dns.pid) 2>/dev/null || true; c= ;;
+*) c= ;;
+esac
+if [ -z "$c" ]; then
+  dnsmasq --conf-file=/dev/null --port={GUEST_DNS_PORT} --listen-address={ip} --bind-interfaces --no-hosts --resolv-file=/tmp/resolv.conf.d/resolv.conf.auto --pid-file=/var/run/unifi-guest-dns.pid --user=dnsmasq --group=dnsmasq --cache-size=150 || exit 3
+fi
+"#
+    )
+}
+
 pub(crate) const GUEST_DNS_STOP: &str = r"[ -f /var/run/unifi-guest-dns.pid ] && kill $(cat /var/run/unifi-guest-dns.pid) 2>/dev/null; rm -f /var/run/unifi-guest-dns.pid
 nft list table ip unifi_guest_nat >/dev/null 2>&1 && nft delete table ip unifi_guest_nat; true";
 
@@ -419,12 +436,7 @@ impl Client {
         let nat = format!("nft -f - <<'NAT'\n{}\nNAT\n{portal}", guest_nat(vlans));
         let mut fwd = String::new();
         if let Some(ip) = lan.ip.filter(|_| !lan.mac.is_empty()) {
-            fwd = format!(
-                r"if ! {{ [ -f /var/run/unifi-guest-dns.pid ] && kill -0 $(cat /var/run/unifi-guest-dns.pid) 2>/dev/null; }}; then
-  dnsmasq --conf-file=/dev/null --port={GUEST_DNS_PORT} --listen-address={ip} --bind-interfaces --no-hosts --resolv-file=/tmp/resolv.conf.d/resolv.conf.auto --pid-file=/var/run/unifi-guest-dns.pid --user=dnsmasq --group=dnsmasq --cache-size=150 || exit 3
-fi
-{nat}"
-            );
+            fwd = guest_dns_start(ip) + &nat;
         } else {
             lan.mac.clear(); // no forwarder: guests use the LAN's DNS directly
             if vlans {

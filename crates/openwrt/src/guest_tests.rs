@@ -594,3 +594,29 @@ fn scripts_parse() {
         assert!(ok.success(), "{s}");
     }
 }
+
+/// The forwarder follows the address of the AP. A pid that belongs to another
+/// program by now is left alone.
+#[test]
+fn dns_forwarder() {
+    let dir = crate::testing::TempDir::new();
+    let d = dir.path("");
+    let start = guest_dns_start(Ipv4Addr::new(192, 0, 2, 2));
+    let start = start.replace("/var/run/", &format!("{d}/")).replace("/proc/", &format!("{d}/"));
+    let script = format!("set -e\nkill() {{ echo kill $1; }}\ndnsmasq() {{ echo start; }}\n{start}");
+    let ours = |ip: &str| format!("dnsmasq\0--port=5300\0--listen-address={ip}\0--bind-interfaces\0");
+    for (cmdline, want) in [
+        (None, "start\n"),
+        (Some(ours("192.0.2.2")), ""),
+        (Some(ours("192.0.2.20")), "kill 7\nstart\n"),
+        (Some("/bin/other\0--port=1\0".into()), "start\n"),
+        (Some(String::new()), "start\n"),
+    ] {
+        if let Some(c) = &cmdline {
+            dir.write("unifi-guest-dns.pid", "7\n");
+            dir.write("7/cmdline", c);
+        }
+        let out = base::exec::shell(&script, None).unwrap();
+        assert_eq!(String::from_utf8_lossy(&out), want, "{cmdline:?}");
+    }
+}
