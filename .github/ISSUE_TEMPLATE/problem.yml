@@ -1,0 +1,41 @@
+name: Problem
+description: Something does not work, or you are stuck in the guide.
+title: "Problem: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Is it a security hole? Then please don't open an issue. Report it in private, as SECURITY.md says.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw. In the guide, say which step or which check.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Router and OpenWrt version
+      description: "From `ubus call system board`."
+      placeholder: "TP-Link Archer C7 v2, OpenWrt 24.10.8"
+    validations:
+      required: true
+  - type: input
+    id: unifi
+    attributes:
+      label: UniFi
+      description: The Network application's version and the console it runs on.
+      placeholder: "Network 10.6.111 on a UCG Ultra"
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Setup check
+      description: "The output of `oxidair -doctor -anon`. It replaces MAC and IPv4 addresses and the controller's name. Read it before you post it."
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "Lines from `logread -e oxidair`, if they help. They can contain addresses and network names: replace them."
+      render: text

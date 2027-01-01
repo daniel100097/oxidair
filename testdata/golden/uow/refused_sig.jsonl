@@ -1,0 +1,42 @@
+{"name":"empty \"\\n\"","in":"","out":""}
+{"name":"empty \"\\r\\n\"","in":"","out":""}
+{"name":"wireless \"\\n\"","in":"uci set wireless.radio0.channel='6'   (was '1')","out":""}
+{"name":"wireless \"\\r\\n\"","in":"uci set wireless.radio0.channel='6'   (was '1')","out":""}
+{"name":"mixed \"\\n\"","in":"uci set network.lan.proto='dhcp'   (was 'static')\nuci set wireless.radio0.channel='6'   (was '1')\nuci delete network.lan.ipaddr   (was '192.0.2.2')","out":"uci set network.lan.proto='dhcp'   (was 'static')\nuci delete network.lan.ipaddr   (was '192.0.2.2')"}
+{"name":"mixed \"\\r\\n\"","in":"uci set network.lan.proto='dhcp'   (was 'static')\r\nuci set wireless.radio0.channel='6'   (was '1')\r\nuci delete network.lan.ipaddr   (was '192.0.2.2')","out":"uci set network.lan.proto='dhcp'   (was 'static')\r\nuci delete network.lan.ipaddr   (was '192.0.2.2')"}
+{"name":"reverse \"\\n\"","in":"uci delete network.lan.ipaddr   (was '192.0.2.2')\nuci set network.lan.proto='dhcp'   (was 'static')","out":"uci delete network.lan.ipaddr   (was '192.0.2.2')\nuci set network.lan.proto='dhcp'   (was 'static')"}
+{"name":"reverse \"\\r\\n\"","in":"uci delete network.lan.ipaddr   (was '192.0.2.2')\r\nuci set network.lan.proto='dhcp'   (was 'static')","out":"uci delete network.lan.ipaddr   (was '192.0.2.2')\r\nuci set network.lan.proto='dhcp'   (was 'static')"}
+{"name":"older \"\\n\"","in":"uci set network.br.igmp_snooping='1'   (new)\nuci set network.br.uow_snooping='1'   (new)\nuci delete network.lan.ipaddr   (was '192.0.2.2')\nuci set network.lan.proto='dhcp'   (was 'static')","out":"uci delete network.lan.ipaddr   (was '192.0.2.2')\nuci set network.lan.proto='dhcp'   (was 'static')"}
+{"name":"older \"\\r\\n\"","in":"uci set network.br.igmp_snooping='1'   (new)\r\nuci set network.br.uow_snooping='1'   (new)\r\nuci delete network.lan.ipaddr   (was '192.0.2.2')\r\nuci set network.lan.proto='dhcp'   (was 'static')","out":"uci delete network.lan.ipaddr   (was '192.0.2.2')\r\nuci set network.lan.proto='dhcp'   (was 'static')"}
+{"name":"list \"\\n\"","in":"uci set list network.lan.dns=[\"192.0.2.1\" \"192.0.2.3\"]   (was \"\")\nuci delete network.lan.gateway   (was '192.0.2.2')\nuci set network.lan.device='br-lan.1'   (new)","out":"uci set list network.lan.dns=[\"192.0.2.1\" \"192.0.2.3\"]   (was \"\")\nuci delete network.lan.gateway   (was '192.0.2.2')\nuci set network.lan.device='br-lan.1'   (new)"}
+{"name":"list \"\\r\\n\"","in":"uci set list network.lan.dns=[\"192.0.2.1\" \"192.0.2.3\"]   (was \"\")\r\nuci delete network.lan.gateway   (was '192.0.2.2')\r\nuci set network.lan.device='br-lan.1'   (new)","out":"uci set list network.lan.dns=[\"192.0.2.1\" \"192.0.2.3\"]   (was \"\")\r\nuci delete network.lan.gateway   (was '192.0.2.2')\r\nuci set network.lan.device='br-lan.1'   (new)"}
+{"name":"lan.proto \"\\n\"","in":"uci set network.lan.proto='changed'   (new)","out":"uci set network.lan.proto='changed'   (new)"}
+{"name":"lan.proto \"\\r\\n\"","in":"uci set network.lan.proto='changed'   (new)","out":"uci set network.lan.proto='changed'   (new)"}
+{"name":"lan.ipaddr \"\\n\"","in":"uci set network.lan.ipaddr='changed'   (new)","out":"uci set network.lan.ipaddr='changed'   (new)"}
+{"name":"lan.ipaddr \"\\r\\n\"","in":"uci set network.lan.ipaddr='changed'   (new)","out":"uci set network.lan.ipaddr='changed'   (new)"}
+{"name":"lan.netmask \"\\n\"","in":"uci set network.lan.netmask='changed'   (new)","out":"uci set network.lan.netmask='changed'   (new)"}
+{"name":"lan.netmask \"\\r\\n\"","in":"uci set network.lan.netmask='changed'   (new)","out":"uci set network.lan.netmask='changed'   (new)"}
+{"name":"lan.gateway \"\\n\"","in":"uci set network.lan.gateway='changed'   (new)","out":"uci set network.lan.gateway='changed'   (new)"}
+{"name":"lan.gateway \"\\r\\n\"","in":"uci set network.lan.gateway='changed'   (new)","out":"uci set network.lan.gateway='changed'   (new)"}
+{"name":"lan.dns \"\\n\"","in":"uci set network.lan.dns='changed'   (new)","out":"uci set network.lan.dns='changed'   (new)"}
+{"name":"lan.dns \"\\r\\n\"","in":"uci set network.lan.dns='changed'   (new)","out":"uci set network.lan.dns='changed'   (new)"}
+{"name":"lan.device \"\\n\"","in":"uci set network.lan.device='changed'   (new)","out":"uci set network.lan.device='changed'   (new)"}
+{"name":"lan.device \"\\r\\n\"","in":"uci set network.lan.device='changed'   (new)","out":"uci set network.lan.device='changed'   (new)"}
+{"name":"lan.dns_extra \"\\n\"","in":"uci set network.lan.dns_extra='changed'   (new)","out":""}
+{"name":"lan.dns_extra \"\\r\\n\"","in":"uci set network.lan.dns_extra='changed'   (new)","out":""}
+{"name":"lan.delegate \"\\n\"","in":"uci set network.lan.delegate='changed'   (new)","out":""}
+{"name":"lan.delegate \"\\r\\n\"","in":"uci set network.lan.delegate='changed'   (new)","out":""}
+{"name":"uow20.proto \"\\n\"","in":"uci set network.uow20.proto='changed'   (new)","out":""}
+{"name":"uow20.proto \"\\r\\n\"","in":"uci set network.uow20.proto='changed'   (new)","out":""}
+{"name":"br.igmp_snooping \"\\n\"","in":"uci set network.br.igmp_snooping='changed'   (new)","out":""}
+{"name":"br.igmp_snooping \"\\r\\n\"","in":"uci set network.br.igmp_snooping='changed'   (new)","out":""}
+{"name":"uowbv20.ports \"\\n\"","in":"uci set network.uowbv20.ports='changed'   (new)","out":""}
+{"name":"uowbv20.ports \"\\r\\n\"","in":"uci set network.uowbv20.ports='changed'   (new)","out":""}
+{"name":"uowvlan20 \"\\n\"","in":"uci set network.uowvlan20='changed'   (new)","out":""}
+{"name":"uowvlan20 \"\\r\\n\"","in":"uci set network.uowvlan20='changed'   (new)","out":""}
+{"name":"text 0","in":"network.lan.gateway","out":""}
+{"name":"text 1","in":"list network.lan.dns=192.0.2.1\n","out":"list network.lan.dns=192.0.2.1"}
+{"name":"text 2","in":"uci set network.lan.dns_extra='network.lan.dns'   (new)\n","out":""}
+{"name":"text 3","in":"  uci delete network.lan.device   (was 'br-lan')","out":""}
+{"name":"text 4","in":"uci delete network.lan.device\n","out":""}
+{"name":"text 5","in":"uci set network.lan.proto='dhcp'\r\nuci delete network.uow20   (was 'interface')\r\n","out":"uci set network.lan.proto='dhcp'\r"}

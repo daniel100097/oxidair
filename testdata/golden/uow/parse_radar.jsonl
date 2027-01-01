@@ -1,0 +1,11 @@
+{"name":"line 0","in":"\u003c3\u003eDFS-RADAR-DETECTED freq=5260 ht_enabled=1 chan_offset=1 chan_width=3 cf1=5290 cf2=0","out":{"freq":5260,"ok":true}}
+{"name":"line 1","in":"\u003c3\u003eDFS-RADAR-DETECTED freq=5260 ht_enabled=1 chan_offset=1 chan_width=3 cf1=5290 cf2=0\n","out":{"freq":5260,"ok":true}}
+{"name":"line 2","in":"\u003c3\u003eDFS-RADAR-DETECTED freq=5260 ht_enabled=1 chan_offset=1 chan_width=3 cf1=5290 cf2=0\r\n","out":{"freq":0,"ok":false}}
+{"name":"line 3","in":"\u003c3\u003eDFS-RADAR-DETECTED freq=5260 ht_enabled=1 chan_offset=1 chan_width=3 cf1=5290 cf2=0\u0000","out":{"freq":0,"ok":false}}
+{"name":"line 4","in":"\u003c3\u003eDFS-NEW-CHANNEL freq=5180 chan=36 sec_chan=1","out":{"freq":0,"ok":false}}
+{"name":"line 5","in":"DFS-RADAR-DETECTED freq=5260","out":{"freq":0,"ok":false}}
+{"name":"line 6","in":"\u003c3\u003eAP-STA-CONNECTED 02:00:00:00:00:01 DFS-RADAR-DETECTED freq=5260","out":{"freq":0,"ok":false}}
+{"name":"line 7","in":"\u003c3\u003eDFS-RADAR-DETECTED freq=oops","out":{"freq":0,"ok":false}}
+{"name":"line 8","in":"\u003c3\u003eDFS-RADAR-DETECTED freq=5180","out":{"freq":5180,"ok":true}}
+{"name":"line 9","in":"\u003c3\u003eDFS-RADAR-DETECTED freq=5885","out":{"freq":5885,"ok":true}}
+{"name":"line 10","in":"\u003c3\u003eDFS-RADAR-DETECTED freq=5181","out":{"freq":5181,"ok":false}}

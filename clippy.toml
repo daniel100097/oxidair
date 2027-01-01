@@ -1,0 +1,11 @@
+allow-dbg-in-tests = true
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+allow-unwrap-in-tests = true
+# These saturate or are checked themselves.
+arithmetic-side-effects-allowed = [
+    "Dur", "clock::Dur", "base::Dur", "base::clock::Dur",
+    "Time", "clock::Time", "base::Time", "base::clock::Time",
+]

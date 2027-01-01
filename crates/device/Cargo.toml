@@ -1,0 +1,28 @@
+[package]
+name = "oxidair-device"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "device"
+
+[dependencies]
+oxidair-base.workspace = true
+oxidair-inform.workspace = true
+aes.workspace = true
+aes-gcm.workspace = true
+cbc.workspace = true
+crossbeam-channel.workspace = true
+hmac.workspace = true
+libc.workspace = true
+regex-lite.workspace = true
+russh.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

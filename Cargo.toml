@@ -1,0 +1,120 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.6.1"
+edition = "2021"
+license = "GPL-2.0-or-later"
+
+# Every dependency of the workspace is chosen here. Nothing here may need
+# 64-bit atomics or a C library: The program also runs on 32-bit MIPS.
+[workspace.dependencies]
+oxidair-base = { path = "crates/base" }
+oxidair-device = { path = "crates/device" }
+oxidair-discovery = { path = "crates/discovery" }
+oxidair-ftrelay = { path = "crates/ftrelay" }
+oxidair-http = { path = "crates/http" }
+oxidair-inform = { path = "crates/inform" }
+oxidair-models = { path = "crates/models" }
+oxidair-netcheck = { path = "crates/netcheck" }
+oxidair-openwrt = { path = "crates/openwrt" }
+oxidair-translate = { path = "crates/translate" }
+oxidair-unifiapi = { path = "crates/unifiapi" }
+
+aes = "0.9"
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+cbc = { version = "0.2", features = ["alloc"] }
+crossbeam-channel = "0.5"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+hmac = "0.13"
+libc = "0.2"
+md-5 = "0.11"
+regex-lite = "0.1"
+russh = { version = "0.67.1", default-features = false, features = ["ring", "key-rsa", "hash-sha1", "kex-dh", "kex-ecdh", "kex-mlkem", "cipher-aes-ctr", "cipher-aes-gcm"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+sha1 = "0.11"
+sha2 = "0.11"
+subtle = { version = "2", default-features = false }
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "macros", "io-util", "sync"] }
+
+# Strict on purpose: The program runs as root on routers, takes data from guests,
+# the controller and the air, and must not end or miscount because of it.
+# `cargo clippy ... -- -D warnings` turns every warning into an error. An
+# exception is an `#[expect(..., reason = "...")]` on the smallest item.
+[workspace.lints.rust]
+elided_lifetimes_in_paths = "warn"
+let_underscore_drop = "warn"
+non_ascii_idents = "warn"
+redundant_lifetimes = "warn"
+single_use_lifetimes = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+unreachable_pub = "warn"
+unsafe_code = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# No end of the program by foreign data
+arithmetic_side_effects = "warn"
+exit = "warn"
+expect_used = "deny"
+get_unwrap = "deny"
+indexing_slicing = "deny"
+infinite_loop = "warn"
+print_stderr = "warn" # println! and eprintln! panic when the reader has gone
+print_stdout = "warn"
+panic = "deny"
+panic_in_result_fn = "deny"
+string_slice = "deny"
+todo = "warn"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_in_result = "deny"
+unwrap_used = "deny"
+# Nothing lost in silence
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+let_underscore_must_use = "warn"
+lossy_float_literal = "warn"
+mem_forget = "warn"
+# Unsafe code: one step at a time, each explained
+multiple_unsafe_ops_per_block = "warn"
+undocumented_unsafe_blocks = "deny"
+# Tidy
+create_dir = "warn"
+dbg_macro = "warn"
+rc_mutex = "warn"
+# Of pedantic, only a matter of taste or in the way of the names used here
+doc_markdown = "allow"
+items_after_statements = "allow"
+many_single_char_names = "allow"
+match_bool = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+needless_raw_string_hashes = "allow"
+return_self_not_must_use = "allow"
+similar_names = "allow"
+struct_excessive_bools = "allow"
+too_many_lines = "allow"
+unreadable_literal = "allow"
+
+[workspace.lints.cargo]
+unused_dependencies = "warn"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+debug = 1

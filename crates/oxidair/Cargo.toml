@@ -1,0 +1,37 @@
+[package]
+name = "oxidair"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "oxidair"
+
+[[bin]]
+name = "oxidair"
+path = "src/main.rs"
+# the library has the documentation
+doc = false
+
+[dependencies]
+oxidair-base.workspace = true
+oxidair-device.workspace = true
+oxidair-discovery.workspace = true
+oxidair-ftrelay.workspace = true
+oxidair-http.workspace = true
+oxidair-inform.workspace = true
+oxidair-models.workspace = true
+oxidair-netcheck.workspace = true
+oxidair-openwrt.workspace = true
+oxidair-translate.workspace = true
+oxidair-unifiapi.workspace = true
+crossbeam-channel.workspace = true
+libc.workspace = true
+regex-lite.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

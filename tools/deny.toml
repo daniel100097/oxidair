@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The project is GPL-2.0-or-later. Dependencies under Apache-2.0 require
+# redistribution of the combined work under GPLv3 or later.
+[licenses]
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "GPL-2.0-or-later",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+]
+
+[bans]
+multiple-versions = "warn"
+
+[advisories]
+yanked = "deny"

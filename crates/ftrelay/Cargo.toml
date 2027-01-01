@@ -1,0 +1,19 @@
+[package]
+name = "oxidair-ftrelay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ftrelay"
+
+[dependencies]
+oxidair-base.workspace = true
+oxidair-netcheck.workspace = true
+aes.workspace = true
+crossbeam-channel.workspace = true
+libc.workspace = true
+subtle.workspace = true
+
+[lints]
+workspace = true

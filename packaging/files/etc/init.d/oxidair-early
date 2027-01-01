@@ -1,0 +1,98 @@
+#!/bin/sh /etc/rc.common
+# Oxidair: What has to be in place before the network (START=20) and the
+# Wi-Fi start. The daemon starts last.
+
+START=19
+
+boot() {
+	/usr/lib/oxidair/takeover.sh boot
+	# A power cut ended an upgrade: The settings from before it (the package's prerm)
+	[ ! -s /etc/oxidair/config.upgrade ] || ! mv /etc/oxidair/config.upgrade /etc/config/oxidair ||
+		logger -t oxidair -p daemon.warn "An update of Oxidair was interrupted: The settings from before it are back. Install it again"
+	restore_pending || logger -t oxidair -p daemon.err "Unconfirmed settings could not be restored"
+	mesh_uplink_off
+	mesh_children_off
+	guests_off
+}
+
+# One bounded attempt before the mesh and guest guards inspect UCI.
+restore_pending() {
+	local f
+	for f in /etc/oxidair/pending-* /etc/oxidair/restoring-*; do
+		[ -f "$f" ] || continue
+		/usr/bin/oxidair restore-pending
+		return $?
+	done
+	return 0
+}
+
+# The AP starts without a wireless uplink. The network would bridge one that a
+# power cut left in the config next to the cable, and the watcher that keeps the
+# two apart starts last. It adds the uplink again when it is needed.
+mesh_uplink_owned() {
+	[ "$(uci -q get wireless.unifi_mesh)" = wifi-iface ] || return 1
+	case "$(uci -q get wireless.unifi_mesh.uow_mesh)" in
+		uplink) return 0 ;;
+		'') ;;
+		*) return 1 ;;
+	esac
+	[ "$(uci -q get wireless.unifi_mesh.mode)" = sta ] &&
+		[ "$(uci -q get wireless.unifi_mesh.network)" = lan ] &&
+		[ "$(uci -q get wireless.unifi_mesh.wds)" = 1 ] &&
+		[ "$(uci -q get wireless.unifi_mesh.encryption)" = psk2+ccmp ] &&
+		[ "$(head -n 1 /etc/oxidair/mesh.conf 2>/dev/null)" = "MESH_SSID='$(uci -q get wireless.unifi_mesh.ssid)'" ]
+}
+
+mesh_uplink_off() {
+	mesh_uplink_owned || return 0
+	uci -q delete wireless.unifi_mesh
+	uci commit wireless
+}
+
+# Nothing of a mesh child passes until the watcher has seen that a cable is this
+# AP's uplink. Without the guard, or when no watcher will start, the VAP goes.
+mesh_children_off() {
+	local enabled mesh_downlink
+	[ "$(uci -q get wireless.unifi_meshdown)" = wifi-iface ] || return 0
+	case "$(uci -q get wireless.unifi_meshdown.uow_mesh)" in
+		downlink) ;;
+		'') [ "$(uci -q get wireless.unifi_meshdown.mode)" = ap ] &&
+			[ "$(uci -q get wireless.unifi_meshdown.ifname)" = uowmesh0 ] || return 0 ;;
+		*) return 0 ;;
+	esac
+	config_load oxidair
+	config_get_bool enabled main enabled 0
+	config_get_bool mesh_downlink main mesh_downlink 0
+	[ "$enabled$mesh_downlink" = 11 ] && /etc/init.d/oxidair enabled &&
+		[ -x /etc/oxidair/mesh-down.sh ] && /etc/oxidair/mesh-down.sh guard && return 0
+	uci -q delete wireless.unifi_meshdown
+	uci commit wireless
+}
+
+# Guest WLANs are cut off until the daemon has loaded their rules. Without a
+# daemon and settings to do so they are left alone.
+guests_off() {
+	local f=/etc/oxidair/guest-boot.nft enabled apply
+	[ -x /usr/bin/oxidair ] || return 0
+	/etc/init.d/oxidair enabled || return 0
+	config_load oxidair
+	config_get_bool enabled main enabled 0
+	config_get_bool apply main apply 1
+	[ "$enabled$apply" = 11 ] || return 0
+	if uci -q show network | grep -q '^network\.uowvlan[0-9]*=device$'; then
+		nft -f - <<'NFT' || logger -t oxidair -p daemon.err "VLAN: local rules did not load"
+table bridge unifi_vlan
+delete table bridge unifi_vlan
+table bridge unifi_vlan {
+	chain input { type filter hook input priority -10; policy accept;
+		meta ibrname "br-uow*" ether type { ip, ip6, arp, 0x8100, 0x88a8 } drop
+	}
+	chain output { type filter hook output priority -10; policy accept;
+		meta obrname "br-uow*" ether type { ip, ip6, arp, 0x8100, 0x88a8 } drop
+	}
+}
+NFT
+	fi
+	[ -s "$f" ] && [ -s /etc/oxidair/state/system_cfg.txt ] || return 0
+	nft -f "$f" || logger -t oxidair -p daemon.err "GUEST: The rules that cut the guests off until the daemon runs did not load"
+}

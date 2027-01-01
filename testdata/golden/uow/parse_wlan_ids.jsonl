@@ -1,0 +1,15 @@
+{"name":"ids 0","in":"","out":{"error":"","ids":null}}
+{"name":"ids 1","in":"Example Guest=2,Lab=A=3","out":{"error":"","ids":{"Example Guest":"2","Lab=A":"3"}}}
+{"name":"ids 2","in":"Example","out":{"error":"-wlan-ids: expected SSID=ID","ids":null}}
+{"name":"ids 3","in":"=2","out":{"error":"-wlan-ids: expected SSID=ID","ids":null}}
+{"name":"ids 4","in":"Example=0","out":{"error":"-wlan-ids: expected a positive ID and a unique SSID","ids":null}}
+{"name":"ids 5","in":"Example=x","out":{"error":"-wlan-ids: expected a positive ID and a unique SSID","ids":null}}
+{"name":"ids 6","in":"Example=1,Example=2","out":{"error":"-wlan-ids: expected a positive ID and a unique SSID","ids":null}}
+{"name":"ids 7","in":"a=1,b=1","out":{"error":"","ids":{"a":"1","b":"1"}}}
+{"name":"ids 8","in":"foo=01","out":{"error":"","ids":{"foo":"1"}}}
+{"name":"ids 9","in":"foo=+1","out":{"error":"-wlan-ids: expected a positive ID and a unique SSID","ids":null}}
+{"name":"ids 10","in":"a=1,","out":{"error":"-wlan-ids: expected SSID=ID","ids":null}}
+{"name":"ids 11","in":"a==2","out":{"error":"","ids":{"a=":"2"}}}
+{"name":"ids 12","in":" 漢字 =2","out":{"error":"","ids":{" 漢字 ":"2"}}}
+{"name":"ids 13","in":"x=18446744073709551615","out":{"error":"","ids":{"x":"18446744073709551615"}}}
+{"name":"ids 14","in":"x=18446744073709551616","out":{"error":"-wlan-ids: expected a positive ID and a unique SSID","ids":null}}

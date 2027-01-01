@@ -1,0 +1,6 @@
+{"name":"mac 0","in":{"args":["/usr/bin/uow","-ap","local","-mac","02:00:00:00:00:01","-model","U7PG2","-apply"],"name":"mac"},"out":{"ok":true,"value":"02:00:00:00:00:01"}}
+{"name":"mac 1","in":{"args":["uow","--mac=a","-mac=b"],"name":"mac"},"out":{"ok":true,"value":"a"}}
+{"name":"mac 2","in":{"args":["uow","-mac"],"name":"mac"},"out":{"ok":true,"value":""}}
+{"name":"mac 3","in":{"args":["uow","-mac","-apply"],"name":"mac"},"out":{"ok":true,"value":"-apply"}}
+{"name":"mac 4","in":{"args":["uow","--doctor=true"],"name":"mac"},"out":{"ok":false,"value":""}}
+{"name":"mac 5","in":{"args":["uow"],"name":"mac"},"out":{"ok":false,"value":""}}

@@ -1,0 +1,4 @@
+{"name":"02:00:00:00:00:04","in":{"BSSID":"02:00:00:00:00:04","SSID":"","Freq":5745,"Channel":149,"Band":""},"out":{"element":"020000000004af1800007d9509","error":""}}
+{"name":"02:00:00:00:00:02","in":{"BSSID":"02:00:00:00:00:02","SSID":"","Freq":2412,"Channel":1,"Band":""},"out":{"element":"020000000002af080000510107","error":""}}
+{"name":"x","in":{"BSSID":"x","SSID":"","Freq":5745,"Channel":149,"Band":""},"out":{"element":"","error":"bad bssid \"x\""}}
+{"name":"02:00:00:00:00:05","in":{"BSSID":"02:00:00:00:00:05","SSID":"","Freq":5180,"Channel":36,"Band":""},"out":{"element":"020000000005af180000732409","error":""}}

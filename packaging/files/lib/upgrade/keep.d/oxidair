@@ -1,0 +1,5 @@
+/etc/oxidair
+/etc/unifi-openwrt
+/etc/unifi-openwrt.link
+/etc/init.d/oxidair-guests
+/etc/rc.d/S19oxidair-guests

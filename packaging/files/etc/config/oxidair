@@ -1,0 +1,69 @@
+config unifi 'main'
+	# 1 = run the daemon (adopt this AP into a UniFi controller)
+	option enabled '0'
+	# UniFi model to be adopted as (oxidair -models; oxidair -ap local -suggest)
+	option model 'U7PG2'
+	# controller inform URL (IP literal)
+	option inform_url 'http://192.168.1.1:8080/inform'
+	# name reported before the controller names the device (default: the system hostname)
+	#option hostname 'OpenWrt'
+	# 1 = apply the controller's settings (0 = log the plan only)
+	option apply '1'
+	# Optional SSID to WLAN short ID mapping for VAP reports only
+	#option wlan_ids 'Example=2,Example Guest=3'
+	# claim the UniFi model's full capabilities (U7PG2 profile)
+	option profile_caps '1'
+	# beep on Locate (APs with a speaker)
+	option locate_beep '1'
+	# 1 = mesh: Uplink over Wi-Fi to the site's mesh (UniFi meshing) when no cable
+	# has link for 20 s, or when the gateway stops answering through the cable.
+	# The wired ports are out of the bridge meanwhile, so a device plugged into
+	# the AP has no network until the uplink is gone
+	option mesh_uplink '0'
+	# 1 = mesh: Other APs of the site without a cable may uplink to this one over
+	# 5 GHz, while a cable is its own uplink. Switching it on restarts the Wi-Fi
+	# once. Tried with simulated radios only, not with a genuine UniFi AP
+	option mesh_downlink '0'
+	# port of the adoption SSH responder (the controller adopts over SSH)
+	option ssh_port '2222'
+	# LED hardware bits to claim (2 = colour, 16384 = brightness); 0 = the model's (AC Pro: none)
+	option hw_caps '0'
+	# own status report interval in seconds; 0 = follow the controller (10 s, 1 s while watched)
+	option inform_every '0'
+	# idle LED effect instead of steady blue: 'rainbow' (APs with RGB LED rings,
+	# e.g. the OnHub); empty = blue, like the UniFi model
+	option led_idle ''
+	# port that is always the uplink, e.g. 'wan' (empty = the port the gateway
+	# is behind, else the first lan port with link). WLANs on a VLAN are tagged
+	# on this port too (empty = the first port of br-lan).
+	option uplink_port ''
+	# 1 = 802.11k (neighbour reports) on for every WLAN, also when the
+	# controller leaves it off: its UI has no switch for 802.11k. Needs the
+	# full wpad
+	option force_11k '0'
+	# 0 = list only local radios and configured peers in 802.11k/v.
+	# Observations from existing radio scans are hints, never trusted peers.
+	option scan_neighbors '1'
+	# 1 = announce this AP on the LAN while it is not adopted, so the UniFi lists
+	# it without inform_url pointing at it. For 15 minutes after the service
+	# starts or after the AP is removed in the UniFi. In that time any host of
+	# the AP's own subnet can adopt it (as with a factory new UniFi AP)
+	option discovery '0'
+	# with discovery: the only addresses or networks that may adopt the
+	# announced AP, e.g. '192.168.1.1' (empty = the AP's own subnet)
+	option discovery_from ''
+	# extra source IP allowed to log in on the adoption port (ssh_port) and adopt
+	# over SSH. Not set = no extra host. The controller in inform_url is always
+	# allowed, so this is only needed when its SSH comes from another address
+	#option console '192.168.1.1'
+	# fast roaming (802.11r) between this AP and UniFi APs, when the WLAN has
+	# Fast Roaming on: needs the package kmod-veth. 0 = off (clients then do a
+	# full login when they move between this AP and a UniFi AP)
+	option ft_relay '1'
+	# 1 = log every relayed 802.11r frame and roam announcement
+	#option ft_verbose '0'
+	# 1 = the clients' Wi-Fi experience also counts whether DHCP, ARP for the
+	# gateway, DNS and pings are answered, and how fast, and "WiFi Connectivity"
+	# on the dashboard is filled. The daemon listens to these frames on the
+	# Wi-Fi interfaces and changes nothing. 0 = off
+	option experience_checks '1'

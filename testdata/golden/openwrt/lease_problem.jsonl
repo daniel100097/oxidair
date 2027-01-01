@@ -1,0 +1,12 @@
+{"name":"lease 0","in":{"hosts":["192.0.2.1","192.0.2.71"],"lease":"192.0.2.70 255.255.255.192","taken":[{"addr":"192.0.2.2/26","bridge":"br-lan"}]},"out":""}
+{"name":"lease 1","in":{"hosts":["192.0.2.1","192.0.2.71"],"lease":"192.0.2.71 255.255.255.192","taken":[{"addr":"192.0.2.2/26","bridge":"br-lan"}]},"out":"The DHCP server offers 192.0.2.71, which is the address of a host that the AP needs"}
+{"name":"lease 2","in":{"hosts":["192.0.2.1","192.0.2.71"],"lease":"192.0.2.9 255.255.255.0","taken":[{"addr":"192.0.2.2/26","bridge":"br-lan"}]},"out":"The DHCP server offers 192.0.2.9/24, and the AP is in that network on br-lan already"}
+{"name":"lease 3","in":{"hosts":["192.0.2.1","192.0.2.71"],"lease":"192.0.2.64 255.255.255.192","taken":[{"addr":"192.0.2.2/26","bridge":"br-lan"}]},"out":"The DHCP server offers no usable address"}
+{"name":"lease 4","in":{"hosts":["192.0.2.1","192.0.2.71"],"lease":"192.0.2.127 255.255.255.192","taken":[{"addr":"192.0.2.2/26","bridge":"br-lan"}]},"out":"The DHCP server offers no usable address"}
+{"name":"lease 5","in":{"hosts":["192.0.2.1","192.0.2.71"],"lease":"192.0.2.70 255.255.255.254","taken":[{"addr":"192.0.2.2/26","bridge":"br-lan"}]},"out":"The DHCP server offers no usable address"}
+{"name":"lease 6","in":{"hosts":["192.0.2.1","192.0.2.71"],"lease":"192.0.2.70 255.0.255.0","taken":[{"addr":"192.0.2.2/26","bridge":"br-lan"}]},"out":"The DHCP server offers no usable address"}
+{"name":"lease 7","in":{"hosts":["192.0.2.1","192.0.2.71"],"lease":"192.0.2.70 24","taken":[{"addr":"192.0.2.2/26","bridge":"br-lan"}]},"out":"The DHCP server offers no usable address"}
+{"name":"lease 8","in":{"hosts":["192.0.2.1","192.0.2.71"],"lease":"192.0.2.70 255.255.255.0 x","taken":[{"addr":"192.0.2.2/26","bridge":"br-lan"}]},"out":"The DHCP server offers no usable address"}
+{"name":"lease 9","in":{"hosts":["192.0.2.1","192.0.2.71"],"lease":"$(reboot) 255.255.255.0","taken":[{"addr":"192.0.2.2/26","bridge":"br-lan"}]},"out":"The DHCP server offers no usable address"}
+{"name":"lease 10","in":{"hosts":["192.0.2.1","192.0.2.71"],"lease":"","taken":[{"addr":"192.0.2.2/26","bridge":"br-lan"}]},"out":"The DHCP server offers no usable address"}
+{"name":"lease 11","in":{"hosts":["192.0.2.1","192.0.2.71"],"lease":"192.0.2.70 255.255.255.252","taken":[{"addr":"192.0.2.2/26","bridge":"br-lan"}]},"out":""}

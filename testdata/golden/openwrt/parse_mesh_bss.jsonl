@@ -1,0 +1,7 @@
+{"name":"reply 0","in":"id=7\nbssid=02:00:00:00:00:10\nlevel=-61\nage=3\nie=0003616263\nssid=vwire-1\n","out":{"Age":3,"BSSID":"02:00:00:00:00:10","Flags":"","ID":7,"IEs":"0003616263","Level":-61,"SSID":"vwire-1"}}
+{"name":"reply 1","in":"","out":null}
+{"name":"reply 2","in":"FAIL\n","out":null}
+{"name":"reply 3","in":"id=x\nbssid=02:00:00:00:00:10\n","out":null}
+{"name":"reply 4","in":"id=1\nbssid=02:00:00:00:00:10 x\n","out":null}
+{"name":"reply 5","in":"id=1\n","out":null}
+{"name":"reply 6","in":"id=2\nbssid=02:00:00:00:00:10\nage=-1\nie=0003x\n","out":{"Age":-1,"BSSID":"02:00:00:00:00:10","Flags":"","ID":2,"IEs":"0003","Level":0,"SSID":""}}

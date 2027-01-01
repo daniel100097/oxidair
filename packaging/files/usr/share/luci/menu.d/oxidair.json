@@ -1,0 +1,14 @@
+{
+	"admin/services/oxidair": {
+		"title": "Oxidair",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "oxidair/status"
+		},
+		"depends": {
+			"acl": [ "oxidair" ],
+			"uci": { "oxidair": true }
+		}
+	}
+}

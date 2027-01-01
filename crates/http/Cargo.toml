@@ -1,0 +1,16 @@
+[package]
+name = "oxidair-http"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "http"
+
+[dependencies]
+oxidair-base.workspace = true
+libc.workspace = true
+rustls.workspace = true
+
+[lints]
+workspace = true

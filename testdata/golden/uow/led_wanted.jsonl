@@ -1,0 +1,24 @@
+{"name":"cfg 0 flags 0","in":{"adopted":false,"cfg":"","led":false,"led_started":false,"locating":false},"out":"white flash"}
+{"name":"cfg 0 flags 1","in":{"adopted":false,"cfg":"","led":false,"led_started":true,"locating":false},"out":"white"}
+{"name":"cfg 0 flags 2","in":{"adopted":true,"cfg":"","led":false,"led_started":false,"locating":false},"out":"white flash"}
+{"name":"cfg 0 flags 3","in":{"adopted":true,"cfg":"","led":false,"led_started":true,"locating":false},"out":"off"}
+{"name":"cfg 0 flags 4","in":{"adopted":false,"cfg":"","led":false,"led_started":false,"locating":true},"out":"white flash"}
+{"name":"cfg 0 flags 5","in":{"adopted":false,"cfg":"","led":false,"led_started":true,"locating":true},"out":"white"}
+{"name":"cfg 0 flags 6","in":{"adopted":true,"cfg":"","led":false,"led_started":false,"locating":true},"out":"white flash"}
+{"name":"cfg 0 flags 7","in":{"adopted":true,"cfg":"","led":false,"led_started":true,"locating":true},"out":"blue fastflash"}
+{"name":"cfg 0 flags 8","in":{"adopted":false,"cfg":"","led":true,"led_started":false,"locating":false},"out":"white flash"}
+{"name":"cfg 0 flags 9","in":{"adopted":false,"cfg":"","led":true,"led_started":true,"locating":false},"out":"white"}
+{"name":"cfg 0 flags 10","in":{"adopted":true,"cfg":"","led":true,"led_started":false,"locating":false},"out":"white flash"}
+{"name":"cfg 0 flags 11","in":{"adopted":true,"cfg":"","led":true,"led_started":true,"locating":false},"out":"blue"}
+{"name":"cfg 0 flags 12","in":{"adopted":false,"cfg":"","led":true,"led_started":false,"locating":true},"out":"white flash"}
+{"name":"cfg 0 flags 13","in":{"adopted":false,"cfg":"","led":true,"led_started":true,"locating":true},"out":"white"}
+{"name":"cfg 0 flags 14","in":{"adopted":true,"cfg":"","led":true,"led_started":false,"locating":true},"out":"white flash"}
+{"name":"cfg 0 flags 15","in":{"adopted":true,"cfg":"","led":true,"led_started":true,"locating":true},"out":"blue fastflash"}
+{"name":"cfg 1 flags 11","in":{"adopted":true,"cfg":"ledbar.status=disabled","led":true,"led_started":true,"locating":false},"out":"off"}
+{"name":"cfg 2 flags 11","in":{"adopted":true,"cfg":"ledbar.brightness=0","led":true,"led_started":true,"locating":false},"out":"blue"}
+{"name":"cfg 3 flags 11","in":{"adopted":true,"cfg":"ledbar.brightness=300","led":true,"led_started":true,"locating":false},"out":"blue"}
+{"name":"cfg 4 flags 11","in":{"adopted":true,"cfg":"ledbar.brightness=-1","led":true,"led_started":true,"locating":false},"out":"blue"}
+{"name":"cfg 5 flags 11","in":{"adopted":true,"cfg":"ledbar.color.1.r=42\nledbar.color.1.g=300\nledbar.color.1.b=-10\nledbar.brightness=80","led":true,"led_started":true,"locating":false},"out":"#2aff00@31%"}
+{"name":"cfg 6 flags 11","in":{"adopted":true,"cfg":"ledbar.color.1.g=30","led":true,"led_started":true,"locating":false},"out":"blue"}
+{"name":"cfg 7 flags 11","in":{"adopted":true,"cfg":"ledbar.color.1.r=0\nledbar.color.1.b=0","led":true,"led_started":true,"locating":false},"out":"blue"}
+{"name":"cfg 8 flags 11","in":{"adopted":true,"cfg":"ledbar.color.1.r=x\nledbar.color.1.b=3","led":true,"led_started":true,"locating":false},"out":"blue"}

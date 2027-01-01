@@ -1,0 +1,20 @@
+[package]
+name = "oxidair-models"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "models"
+
+[dependencies]
+oxidair-base.workspace = true
+oxidair-inform.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

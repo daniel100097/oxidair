@@ -1,0 +1,20 @@
+{
+	"oxidair": {
+		"description": "State and settings of Oxidair",
+		"read": {
+			"file": {
+				"/usr/bin/oxidair -status": [ "exec" ],
+				"/usr/bin/oxidair -status -quick": [ "exec" ],
+				"/sbin/logread -e oxidair": [ "exec" ]
+			},
+			"uci": [ "oxidair" ]
+		},
+		"write": {
+			"file": {
+				"/etc/init.d/oxidair enable": [ "exec" ],
+				"/etc/init.d/oxidair start": [ "exec" ]
+			},
+			"uci": [ "oxidair" ]
+		}
+	}
+}

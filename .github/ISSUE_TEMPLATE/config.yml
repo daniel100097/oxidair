@@ -1,0 +1,3 @@
+blank_issues_enabled: true
+# Once the repository has an address, a contact link "Security hole" belongs here.
+# It leads to <repository>/security/advisories/new. Until then see SECURITY.md.
