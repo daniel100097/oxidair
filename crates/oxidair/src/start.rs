@@ -490,18 +490,16 @@ fn start_ssh(
         bail!("address {}: missing port in address", o.ssh_listen);
     };
     d.core.x.ssh_port = port.parse().unwrap_or(0);
-    let ap_ip = snap.map_or("", |s| s.ip.as_str());
-    let allow = adopt_allow(given.has("console"), &o.console, &o.inform_url, ap_ip);
+    let allow = adopt_allow(given.has("console"), &o.console, &o.inform_url);
     let (requests, adopt) = bounded(4);
     // set-adopt and mgmt_cfg move the inform URL at runtime (and the
     // state keeps it): the session's current inform host is allowed too,
     // a name looked up as for inform_ip (`Core::live` is kept current
-    // by the main loop).
+    // by the main loop). So is the AP itself, for console SSH that is forwarded
+    // through it: With the address that it has now, as the last one can belong
+    // to another device.
     let live = d.core.live.clone();
-    let current = move |host: &str| {
-        let url = Live::get(&live).inform_url;
-        inform::inform_ip(&url).is_ok_and(|ip| same_addr(&ip, host))
-    };
+    let current = move |host: &str| admitted_now(&Live::get(&live), host);
     let ssh = SshAdopt {
         listen: o.ssh_listen.clone(),
         allow_from: allow.clone(),
@@ -514,7 +512,7 @@ fn start_ssh(
     let ssh = ssh.start().map_err(|e| e.context("ssh-adopt"))?;
     let port = d.core.x.ssh_port;
     log!(
-        "ssh-adopt listening on {} (only from {} + current inform host), reported as sshd_port={port}",
+        "ssh-adopt listening on {} (only from {} + current inform host + this AP), reported as sshd_port={port}",
         o.ssh_listen,
         list(&allow)
     );
@@ -589,11 +587,18 @@ fn same_addr(a: &str, b: &str) -> bool {
     address(a).is_some_and(|a| address(b) == Some(a))
 }
 
+/// The AP itself and the controller of the moment may log in on the adoption
+/// port too.
+fn admitted_now(now: &Live, host: &str) -> bool {
+    !now.ap_ip.is_empty() && same_addr(&now.ap_ip, host)
+        || inform::inform_ip(&now.inform_url).is_ok_and(|ip| same_addr(&ip, host))
+}
+
 /// Lists the hosts that may always log in on the adoption port. The console
 /// that adopts is the one behind the inform URL. -console counts only when it
 /// was given: Its default is a guess, and on another network that address can
-/// be any device. ap_ip is "" without an AP.
-fn adopt_allow(console_set: bool, console: &str, inform_url: &str, ap_ip: &str) -> Vec<String> {
+/// be any device.
+fn adopt_allow(console_set: bool, console: &str, inform_url: &str) -> Vec<String> {
     let mut allow = Vec::new();
     if console_set {
         allow.push(console.to_string());
@@ -603,9 +608,6 @@ fn adopt_allow(console_set: bool, console: &str, inform_url: &str, ap_ip: &str) 
         if !host.is_empty() && !allow.contains(&host) {
             allow.push(host);
         }
-    }
-    if !ap_ip.is_empty() {
-        allow.push(ap_ip.to_string()); // console SSH forwarded through the AP
     }
     allow
 }
@@ -652,35 +654,33 @@ pub(crate) mod tests {
         const URL: &str = "http://192.0.2.10:8080/inform";
         const AP: &str = "192.0.2.50";
         let given = |console: &'static str| ["-console", console].to_vec();
-        for (name, args, url, ap, want) in [
-            (
-                "default console, default inform URL",
-                vec![],
-                "http://192.168.1.1:8080/inform",
-                AP,
-                vec![CONSOLE, AP],
-            ),
-            ("default console, custom inform URL", vec![], URL, AP, vec!["192.0.2.10", AP]),
-            ("console given", given("198.51.100.7"), URL, AP, vec!["198.51.100.7", "192.0.2.10", AP]),
-            ("console given as its default", given(CONSOLE), URL, AP, vec![CONSOLE, "192.0.2.10", AP]),
-            ("same as the inform host", given("192.0.2.10"), URL, AP, vec!["192.0.2.10", AP]),
+        for (name, args, url, want) in [
+            ("default console, default inform URL", vec![], "http://192.168.1.1:8080/inform", vec![CONSOLE]),
+            ("default console, custom inform URL", vec![], URL, vec!["192.0.2.10"]),
+            ("console given", given("198.51.100.7"), URL, vec!["198.51.100.7", "192.0.2.10"]),
+            ("console given as its default", given(CONSOLE), URL, vec![CONSOLE, "192.0.2.10"]),
+            ("same as the inform host", given("192.0.2.10"), URL, vec!["192.0.2.10"]),
             (
                 "console and another flag given",
                 vec!["-console", "198.51.100.7", "-hostname", "x"],
                 URL,
-                AP,
-                vec!["198.51.100.7", "192.0.2.10", AP],
+                vec!["198.51.100.7", "192.0.2.10"],
             ),
-            ("another flag given", vec!["-hostname", "x"], URL, AP, vec!["192.0.2.10", AP]),
-            ("host name", vec![], "http://unifi.example:8080/inform", AP, vec!["unifi.example", AP]),
-            ("inform URL without a host", vec![], "/inform", AP, vec![AP]),
-            ("bad inform URL", vec![], "http://[::1", AP, vec![AP]),
-            ("no snapshot", vec![], URL, "", vec!["192.0.2.10"]),
+            ("another flag given", vec!["-hostname", "x"], URL, vec!["192.0.2.10"]),
+            ("host name", vec![], "http://unifi.example:8080/inform", vec!["unifi.example"]),
+            ("inform URL without a host", vec![], "/inform", vec![]),
+            ("bad inform URL", vec![], "http://[::1", vec![]),
         ] {
             let args: Vec<String> = args.into_iter().map(String::from).collect();
             let (o, given) = Options::parse("oxidair", &args).unwrap();
-            assert_eq!(adopt_allow(given.has("console"), &o.console, url, ap), want, "{name}");
+            assert_eq!(adopt_allow(given.has("console"), &o.console, url), want, "{name}");
         }
+        // The AP has moved: Its old address can be that of any device now
+        let now = Live { inform_url: URL.into(), ap_ip: "198.51.100.60".into(), ..Live::default() };
+        for (host, want) in [("198.51.100.60", true), ("192.0.2.10", true), (AP, false), ("", false)] {
+            assert_eq!(admitted_now(&now, host), want, "{host}");
+        }
+        assert!(!admitted_now(&Live::default(), ""));
     }
 
     // After a restart the daemon must start even when the AP cannot resolve

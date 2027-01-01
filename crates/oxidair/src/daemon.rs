@@ -82,6 +82,8 @@ pub(crate) struct Live {
     pub inform_url: String,
     pub hash_id: String,
     pub version: String,
+    /// The AP's own address, for the daemon on the AP.
+    pub ap_ip: String,
 }
 
 /// The port to the network and the others, for the plan.
@@ -143,10 +145,23 @@ impl Core {
     }
 
     /// Tells the other threads after a change of the state.
+    /// The address of the AP that the daemon runs on, as just read. It changes
+    /// with a lease, and with the network that the controller chooses for the AP.
+    pub(crate) fn follow_address(&mut self, s: &Snapshot) {
+        if self.opts.ap_addr == "local" && !s.ip.is_empty() && self.ap_host != s.ip {
+            self.ap_host.clone_from(&s.ip);
+            self.x.dev.ip.clone_from(&s.ip);
+        }
+    }
+
     pub(crate) fn publish(&self) {
         let s = &self.x.s;
-        let live =
-            Live { inform_url: s.inform_url.clone(), hash_id: s.hash_id.clone(), version: s.version.clone() };
+        let live = Live {
+            inform_url: s.inform_url.clone(),
+            hash_id: s.hash_id.clone(),
+            version: s.version.clone(),
+            ap_ip: if self.opts.ap_addr == "local" { self.ap_host.clone() } else { String::new() },
+        };
         *self.live.lock().unwrap_or_else(PoisonError::into_inner) = live;
     }
 }

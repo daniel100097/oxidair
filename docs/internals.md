@@ -131,7 +131,7 @@ keeps to. A change that breaks one of them is a bug, whatever else it does.
      the air and the log says `GUEST FAILED`.
 7. Every listener is named here with who may reach it. The adoption
    responder (TCP 2222 by default): The controller's addresses (the inform
-   host, `option console`), the AP's own address, and with discovery the
+   host, `option console`), the AP's own present address, and with discovery the
    AP's subnet for its 15 minutes. `option console` counts only when it is
    set: The default of `-console` lets nobody in. Two commands, no shell.
    `snmpd` (UDP 161) runs only when the controller switches SNMP on, with
@@ -312,6 +312,8 @@ reason for a difference before you change an expected result.
   first. The tests put its name in the place of the recorded command.
 - **The guests' DNS forwarder starts again when the AP gets another address.** It kept
   listening on the old one, and guests on the AP's own bridge had no DNS.
+- **The AP's own address on the adoption port is the present one**, not that of the start
+  of the daemon.
 - **hostapd can read its MAC list after a change without a Wi-Fi reload.** The
   apply ran with `umask 077` to its end, so the new
   `/var/run/hostapd-<interface>.maclist` was for root alone. hostapd runs as the

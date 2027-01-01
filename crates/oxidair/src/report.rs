@@ -84,6 +84,7 @@ impl Daemon {
         s.uplink_name.clone_from(&prev.uplink_name);
         s.rear_uplink = prev.rear_uplink;
         self.core.uplink.follow(&s);
+        self.core.follow_address(&s);
         let fields = if fresh {
             self.traffic.sync_client_rates(&mut self.core, &s, clock::now());
             self.traffic.shape_reconcile(ap, Some(&s));
